@@ -1,0 +1,64 @@
+-- Seed data September 2026 (13 TKA Pekerja + 6 Tamu Asing)
+-- Jalankan setelah 001_initial_schema.sql di Supabase SQL Editor
+
+DO $$
+DECLARE
+  v_batch_id UUID;
+BEGIN
+  SELECT id INTO v_batch_id FROM extraction_batches WHERE batch_name = 'September 2026' LIMIT 1;
+
+  IF v_batch_id IS NOT NULL THEN
+    RAISE NOTICE 'Batch September 2026 sudah ada (id=%), skip seed.', v_batch_id;
+    RETURN;
+  END IF;
+
+  INSERT INTO extraction_batches (batch_name, status, pdf_file_path, completed_at)
+  VALUES (
+    'September 2026',
+    'completed',
+    'Laporan Bulanan TKA PTFI untuk Administrator KEK Gresik - September 2026.pdf',
+    now()
+  )
+  RETURNING id INTO v_batch_id;
+
+  INSERT INTO tka_pekerja (
+    batch_id, no_urut, nama, tempat_lahir, tgl_lahir, jenis_kelamin,
+    alamat_domisili, warga_negara, pp_no, pp_exp_date,
+    notifikasi_exp_imta, no_notifikasi_nptka, jabatan, kitas_no,
+    kitas_exp_date, kantor_imigrasi
+  ) VALUES
+  (v_batch_id, 1,  'BLESSED MAPURISA',        'GUTU',                 '1982-07-19', 'L', 'BUKIT TELAGA GOLF TE 1 NO.6 KEL. JERUK, KEC. LAKARSANTRI RT 04 RW 04, SURABAYA',                                          'ZIMBABWE',        'GN498478',  '2031-12-15', '12 BULAN', 'B.3/118101/PK.04.01/IX/2025',   'SUPERINTENDENT I&C, SMELTER & REFINING',                '2C2C2C22C1008113-B',   '2026-10-03', 'KANTOR IMIGRASI KELAS I TANJUNG PERAK'),
+  (v_batch_id, 2,  'ANAND SHRIVATHS RAMAN',   'INDIA',                '1966-07-16', 'L', 'LA RIZ GRAND GOLF AD 3 NO. 58 PAKUWON INDAH KEL. LIDAH KULON, KEC. LAKASANTRI, SURABAYA JAWA TIMUR 60213',                 'AMERIKA SERIKAT', '567489431', '2029-09-30', '12 BULAN', 'B.3/138741/PK.04.01/X/2025',    'VP SITE OPERATION, SMELTER & REFINING',                 '2C2C2C22C1009268-B',   '2026-10-28', 'KANTOR IMIGRASI KELAS I TANJUNG PERAK'),
+  (v_batch_id, 3,  'EMILY CHRISTINE MUTEB',   'IOWA',                 '1984-11-20', 'P', 'GRAHA FAMILI M3 JL. GOLF FAMILI BARAT III, PRADAH KALIKENDAL,',                                                            'AMERIKA SERIKAT', '674035574', '2031-06-24', '12 BULAN', 'B.3/168652/PK.04.01/XII/2025',  'MANAGER ENVIRONMENTAL & SUSTAINABLE DEVELOPMENT',       '2C2C2C22CD010856-B',   '2027-01-09', 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 4,  'HORST DIETER GARZ',       'ENTONJANENI',          '1966-10-29', 'L', 'GRAHA FAMILI H 15 RT004 RW002 KEL.PRADAH KALIKENDAL,SURABAYA',                                                             'JERMAN',          'C4JN4CFJM', '2030-01-09', '12 BULAN', 'B.3/163262/PK.04.01/XI/2025',   'EXECUTIVE VP, CORPORATE PLANNING & BUSINESS STRATEGY',  '2C2C2C22CD000081-B',   '2027-01-09', 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 5,  'KAPEND DANNY MUTEB',      'ARIZONA',              '1981-10-02', 'L', 'GRAHA FAMILI M3 JL. GOLF FAMILI BARAT III, PRADAH KALIKENDAL,',                                                            'AMERIKA SERIKAT', 'A35938994', '2033-11-30', '12 BULAN', 'B.3/167169/PK.04.01/XI/2025',   'SUPERITENDENT UTILITIES AND SITE SERVICES',             '2C2C2C22CD000150-C',   '2027-01-22', 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 6,  'PRANILDUTT SEYANUND',     'ZAF',                  '1973-05-13', 'L', 'BUKIT GOLF INTERNATIONAL GB3 3 CITRALAND KEL. LAKARSANTRI. KEC. LAKARSANTRI. SURABAYA',                                    'AFRIKA SELATAN',  'M00318807', '2029-12-11', '12 BULAN', 'B.3/003383/PK.04.01/I/2026',    'MANAGER MAINTENANCE, SMELTER & REFINING',               '2C2C2C22C1000670-C',   '2027-02-05', 'KANTOR IMIGRASI KELAS I TANJUNG PERAK'),
+  (v_batch_id, 7,  'BRENDAN JAMES BOWES',     'IPSWICH',              '1974-01-23', 'L', 'GRAHA FAMILI BLOK G 20A PRADAH KALIKENDAL, DUKUH PAKIS, SURABAYA',                                                         'AUSTRALIA',       'RA8158808', '2035-12-08', '12 BULAN', 'B.3/009956/PK.04.01/I/2026',    'RISK MANAGEMENT MANAGER',                               'E232C1200CD260120599', '2027-02-07', 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 8,  'ANIL KUMAR SINGH',        'JAMSHEDPUR JHARKHAND', '1967-10-12', 'L', 'GRAHA FAMILI BLOK K NO. 67 JL. GOLF FAMILI BARAT II, KEL.PRADAH KALIKENDAL, KEC. DUKUH PAKIS, SURABAYA',                   'INDIA',           'Z7543671',  '2033-10-19', '12 BULAN', 'B.3/007912/PK.04.01/I/2026',    'TE, SMELTER & REFINING',                                '2C2C2C22CD005684-C',   '2027-02-21', 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 9,  'JOEL KODY WILLINGHAM',    'CALIFORNIA',           '1970-01-08', 'L', 'GRAHA GOLF APARTMENT TOWER ARION UNIT 1101 JL RAYA GOLF GRAHA FAMILI, PRADAH KALIKENDAL, DUKUH PAKIS, SURABAYA',           'AMERIKA SERIKAT', '593716852', '2029-01-29', '12 BULAN', 'B.3/078855/PK.04.01/VI/2026',   'GEN.SUPT., SMELTER BUSINESS PLANNING & ANALYSIS',       '2C2C2C22CD009116-B',   '2027-07-05', 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 10, 'ARIPIN BUMAN',            'BRAYAN ISLAND',        '1966-10-28', 'L', 'TAMAN HUNIAN SATELIT II/D1, JL. RAYA DARMO PERMAI, SUKOMANUNGGAL - SURABAYA',                                              'AUSTRALIA',       'PB5841644', '2032-12-19', '12 BULAN', 'B.3/073161/PK.04.01/VI/2025',   'VP BUSINESS PROCESS, SMELTER & REFINING',               '2C2C2C22C1005133-B',   '2027-07-23', 'KANTOR IMIGRASI KELAS I TANJUNG PERAK'),
+  (v_batch_id, 11, 'ROLAND SOUROUR',          'KINGSTON CAN',         '1983-05-31', 'L', 'JL. GOLF FAMILI TIMUR II BLOK E 30 GRAHA FAMILI, PRADAH KALIKENDAL, DUKUH PAKIS, SURABAYA',                                'KANADA',          'P277787NG', '2034-05-01', '12 BULAN', 'B.3/086878/PK.04.01/VI/2026',   'PMR MANAGER',                                           '2C2C2C22CD009302-B',   '2027-07-31', 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 12, 'DREW DAVID BORCHERDING',  'IOWA, U.S.A.',         '1978-07-19', 'L', 'LA VIS MANSION APT. UNIT 38-01 SUPERBLOK PAKUWON INDAH JL. PUNCAK INDAH NO.2 LONTAR,',                                     'AMERIKA SERIKAT', '576522236', '2028-03-07', '12 BULAN', 'B.3/105073/PK.04.01/VII/2026',  'RISK MANAGEMENT ADVISOR',                               'E232C22C1006050-C',    '2027-08-09', 'KANTOR IMIGRASI KELAS I TANJUNG PERAK'),
+  (v_batch_id, 13, 'ESTEVAN SILVA DOMINGUEZ', 'NEW MEXICO USA',       '1962-11-09', 'L', 'APARTMENT LA VIZ MANSION UNIT #606, SUPERBLOK PAKUWON INDAH, JL. PUNCAK INDAH, KEL, LONTAR, KEC SAMBIKEREP, SURABAYA, JAWA', 'AMERIKA SERIKAT', '566573109', '2029-04-04', '12 BULAN', 'B.3/110158/PK.04.01/VIII/2025', 'SECTION MANAGER FLASH FURNACE AND DRYER',               '2C2C2C22C1007536-B',   '2027-09-19', 'KANTOR IMIGRASI KELAS I TANJUNG PERAK');
+
+  INSERT INTO tka_tamu_asing (
+    batch_id, no_urut, nama, tempat_lahir, tgl_lahir, jenis_kelamin,
+    alamat_domisili, warga_negara, pp_no, pp_exp_date,
+    tipe_visa, stay_permit_number, tanggal_kedatangan, masa_berlaku_visa_itas,
+    tujuan_kedatangan, kantor_imigrasi
+  ) VALUES
+  (v_batch_id, 1, 'ESTEBAN CALVO',            'COSTA RICA',      '1962-03-27', 'L', 'JAVA PARAGON HOTEL AND RESIDENCE JL. MAYJEND SUNGKONO 101 - 103 60256 SURABAYA, EAST JAVA INDONESIA',  'AMERIKA SERIKAT', '671376781', '2031-08-16', 'E23', 'E232C1100CD260890483', '2026-09-07', '2027-03-05', 'BEKERJA',                 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 2, 'FRANK ENRIQUE VILLANUEVA', 'CALIFORNIA USA',  '1967-04-25', 'L', 'JAVA PARAGON HOTEL AND RESIDENCE JL. MAYJEND SUNGKONO 101 - 103 60256 SURABAYA, EAST JAVA INDONESIA',  'AMERIKA SERIKAT', 'A36285985', '2034-04-09', 'E23', 'E232C1100CD260890487', '2026-09-07', '2027-03-05', 'BEKERJA',                 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 3, 'CRISTINA GIL ALVAREZ',     'HUELVA HUELVA',   '1986-03-26', 'P', 'JAVA PARAGON HOTEL AND RESIDENCE JL. MAYJEND SUNGKONO 101 - 103 60256 SURABAYA, EAST JAVA INDONESIA',  'SPANYOL',         'PAK840157', '2030-02-03', 'E23', 'E232C1100CD260913596', '2026-09-08', '2027-03-06', 'BEKERJA',                 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 4, 'ALEJANDRO PAZ GARCIA',     'SEVILLA SEVILLA', '1974-11-12', 'L', 'JAVA PARAGON HOTEL AND RESIDENCE JL. MAYJEND SUNGKONO 101 - 103 60256 SURABAYA, EAST JAVA INDONESIA',  'SPANYOL',         'PAJ975032', '2029-09-08', 'E23', 'E232C1100CD260913591', '2026-09-08', '2027-03-06', 'BEKERJA',                 'KANTOR IMIGRASI KELAS I KHUSUS JUANDA'),
+  (v_batch_id, 5, 'FARHAD AKBARI',            'KABUL',           '1981-04-27', 'L', 'HOTEL SANTIKA GRESIK. JL. DR. WAHIDIN SUDIROHUSODO NO.788, KEMBANGAN, KEC. KEBOMAS, KABUPATEN GRESIK', 'JERMAN',          'C1T5JY9F4', '2030-12-14', 'C16', 'C162B1400C1260852546', '2026-09-06', '2026-11-04', 'BUKAN BEKERJA (MEETING)', 'KANTOR IMIGRASI KELAS I TANJUNG PERAK'),
+  (v_batch_id, 6, 'DANIEL ALEJANDRO OLAVE',   'MEXICO',          '1995-03-21', 'L', 'THE WESTIN SURABAYA JL. LONTAR NO. 2 LONTAR, SAMBIKEREP, SURABAYA 60216',                              'AMERIKA SERIKAT', 'A14952339', '2033-02-15', 'C16', 'C162B1400C1260204539', '2026-09-17', '2026-11-15', 'BUKAN BEKERJA (MEETING)', 'KANTOR IMIGRASI KELAS I TANJUNG PERAK');
+
+  INSERT INTO audit_log (action, table_name, record_id, old_values, new_values)
+  SELECT 'CREATE', 'tka_pekerja', id, NULL, to_jsonb(tka_pekerja)
+  FROM tka_pekerja WHERE batch_id = v_batch_id;
+
+  INSERT INTO audit_log (action, table_name, record_id, old_values, new_values)
+  SELECT 'CREATE', 'tka_tamu_asing', id, NULL, to_jsonb(tka_tamu_asing)
+  FROM tka_tamu_asing WHERE batch_id = v_batch_id;
+END $$;
