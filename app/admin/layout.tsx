@@ -1,5 +1,8 @@
-import { LogOut, Bell } from 'lucide-react';
+﻿import { LogOut, Bell } from 'lucide-react';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { AUTH_COOKIE } from '@/lib/auth';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -25,7 +28,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <form
               action={async () => {
                 'use server';
-                await fetch('/api/auth/logout', { method: 'POST' });
+                const cookieStore = await cookies();
+                cookieStore.delete(AUTH_COOKIE);
+                redirect('/login');
               }}
             >
               <button
