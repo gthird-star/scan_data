@@ -17,7 +17,13 @@ interface LocalStore {
 export function isSupabaseConfigured(): boolean {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-  return Boolean(url && key && url.includes('supabase.co'));
+  const configured = Boolean(url && key && url.includes('supabase.co'));
+  
+  if (process.env.VERCEL === '1' && !configured) {
+    console.error('CRITICAL: Running on Vercel without Supabase configuration. Local storage will fail.');
+  }
+  
+  return configured;
 }
 
 async function readLocalStore(): Promise<LocalStore> {
@@ -167,7 +173,7 @@ export async function listRecords(params?: { batchId?: string; q?: string }) {
       !q ||
       row.nama.toLowerCase().includes(q) ||
       row.pp_no.toLowerCase().includes(q) ||
-      row.warga_negara.toLowerCase().includes(q);
+      (row.warga_negara || '').toLowerCase().includes(q);
 
     return {
       storageMode: 'supabase' as const,
@@ -183,7 +189,7 @@ export async function listRecords(params?: { batchId?: string; q?: string }) {
     (!q ||
       row.nama.toLowerCase().includes(q) ||
       row.pp_no.toLowerCase().includes(q) ||
-      row.warga_negara.toLowerCase().includes(q));
+      (row.warga_negara || '').toLowerCase().includes(q));
 
   return {
     storageMode: 'local-json' as const,

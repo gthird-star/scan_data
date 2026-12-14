@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { X, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { X, AlertTriangle, CheckCircle2, Eye, EyeOff, Columns2, Rows2, ArrowLeftRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { ExtractionResponse, TkaPekerja, TkaTamuAsing } from '@/lib/types';
@@ -10,6 +10,7 @@ interface VerifyModalProps {
   open: boolean;
   initialBatchName: string;
   data: ExtractionResponse | null;
+  file: File | null;
   onClose: () => void;
   onSaved: (summary: { pekerjaCount: number; tamuCount: number }) => void;
 }
@@ -18,6 +19,7 @@ export function VerifyModal({
   open,
   initialBatchName,
   data,
+  file,
   onClose,
   onSaved,
 }: VerifyModalProps) {
@@ -25,8 +27,66 @@ export function VerifyModal({
   const [pekerja, setPekerja] = useState<TkaPekerja[]>(data?.tka_pekerja || []);
   const [tamu, setTamu] = useState<TkaTamuAsing[]>(data?.tka_tamu_asing || []);
   const [tab, setTab] = useState<'pekerja' | 'tamu'>('pekerja');
+  const [showPdf, setShowPdf] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  // Layout states
+  const [layoutMode, setLayoutMode] = useState<'split-col' | 'split-row'>('split-col');
+  const [pdfWidthPercent, setPdfWidthPercent] = useState<number>(42);
+  const isDraggingRef = useRef(false);
+
+  // Table ref for horizontal scrolling buttons / wheel
+  const tableContainerRef = useRef<HTMLDivElement>(null);
+
+  const pdfUrl = useMemo(() => {
+    if (open && file) {
+      return URL.createObjectURL(file);
+    }
+    return null;
+  }, [open, file]);
+
+  useEffect(() => {
+    return () => {
+      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    };
+  }, [pdfUrl]);
+
+  useEffect(() => {
+    if (data) {
+      setBatchName(initialBatchName);
+      setPekerja(data.tka_pekerja || []);
+      setTamu(data.tka_tamu_asing || []);
+      setError('');
+    }
+  }, [data, initialBatchName]);
+
+  // Handle draggable divider
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isDraggingRef.current) return;
+      const windowWidth = window.innerWidth;
+      const newWidth = (e.clientX / windowWidth) * 100;
+      if (newWidth >= 20 && newWidth <= 80) {
+        setPdfWidthPercent(newWidth);
+      }
+    };
+
+    const handleMouseUp = () => {
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        document.body.style.cursor = 'default';
+        document.body.style.userSelect = 'auto';
+      }
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, []);
 
   if (!open || !data) return null;
 
@@ -62,181 +122,312 @@ export function VerifyModal({
     }
   }
 
+  // Highlight warnings logic
+  const hasWarning = (field: string, rowIdx: number, type: 'pekerja' | 'tamu') => {
+    const searchStr = `${type === 'pekerja' ? 'tka_pekerja' : 'tka_tamu_asing'} no ${rowIdx + 1}`;
+    return data.warnings.some(w => w.toLowerCase().includes(searchStr.toLowerCase()) && w.toLowerCase().includes(field.toLowerCase().replace('_', ' ')));
+  };
+
+  const scrollTableHorizontal = (direction: 'left' | 'right') => {
+    if (tableContainerRef.current) {
+      tableContainerRef.current.scrollBy({
+        left: direction === 'left' ? -300 : 300,
+        behavior: 'smooth',
+      });
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-6xl flex-col rounded-xl bg-white shadow-xl">
-          <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-md transition-all">
+      <div className="flex flex-col h-[95vh] w-full max-w-[98vw] rounded-2xl bg-white shadow-2xl border border-[#E5E2DC] overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-[#E5E2DC] px-8 py-4 bg-white z-10">
+          <div className="flex items-center gap-4">
             <div>
-              <h3 className="text-lg font-bold text-slate-900">
-                Verifikasi Hasil Ekstraksi
+              <h3 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                Verifikasi & Koreksi Data
+                <span className="text-xs font-normal text-slate-400 border border-slate-200 px-2 py-0.5 rounded-full bg-slate-50 uppercase tracking-tighter">HASIL EKSTRAKSI</span>
               </h3>
-              <p className="text-xs text-slate-500">
-                {data.filename} • {data.pages} halaman • {data.tka_pekerja.length + data.tka_tamu_asing.length} records
+              <p className="text-[10px] text-slate-500 mt-0.5 uppercase tracking-widest font-bold">
+                {data.filename} • {data.pages} HALAMAN • {pekerja.length + tamu.length} TOTAL RECORDS
               </p>
             </div>
-            <button onClick={onClose} className="rounded-lg p-2 text-slate-400 hover:bg-slate-200 hover:text-slate-600">
-              <X className="h-5 w-5" />
+          </div>
+          <div className="flex items-center gap-3">
+            {/* Layout Toggle Buttons */}
+            <div className="hidden md:flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setLayoutMode('split-col')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  layoutMode === 'split-col' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'
+                }`}
+                title="Split Kiri-Kanan"
+              >
+                <Columns2 className="h-3.5 w-3.5" />
+                <span>Split Kiri-Kanan</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayoutMode('split-row')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  layoutMode === 'split-row' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'
+                }`}
+                title="Split Atas-Bawah"
+              >
+                <Rows2 className="h-3.5 w-3.5" />
+                <span>Split Atas-Bawah</span>
+              </button>
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowPdf(!showPdf)}
+              className="rounded-xl border-[#E5E2DC] text-slate-700 hover:bg-slate-50 h-10 px-4"
+            >
+              {showPdf ? <EyeOff className="mr-2 h-4 w-4" /> : <Eye className="mr-2 h-4 w-4" />}
+              {showPdf ? 'Sembunyikan PDF' : 'Tampilkan PDF'}
+            </Button>
+            <div className="h-6 w-px bg-slate-200 mx-1" />
+            <button onClick={onClose} aria-label="Tutup modal" className="rounded-xl p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 transition">
+              <X className="h-6 w-6" />
             </button>
-          </div>
-
-        <div className="flex-1 space-y-4 overflow-y-auto p-6">
-          <div className="flex flex-wrap items-end gap-4">
-            <div className="w-72">
-              <label className="mb-1 block text-xs font-medium text-slate-600">
-                Nama Batch / Periode
-              </label>
-              <Input value={batchName} onChange={(e) => setBatchName(e.target.value)} />
-            </div>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant={tab === 'pekerja' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setTab('pekerja')}
-              >
-                TKA Pekerja ({pekerja.length})
-              </Button>
-              <Button
-                type="button"
-                variant={tab === 'tamu' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setTab('tamu')}
-              >
-                Tamu Asing ({tamu.length})
-              </Button>
-            </div>
-          </div>
-
-          {data.warnings.length > 0 && (
-            <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-              <div className="mb-1 flex items-center gap-1.5 font-semibold">
-                <AlertTriangle className="h-4 w-4" />
-                Peringatan OCR ({data.warnings.length})
-              </div>
-              <ul className="list-disc space-y-0.5 pl-5">
-                {data.warnings.map((w, i) => (
-                  <li key={i}>{w}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {error && (
-            <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-              {error}
-            </div>
-          )}
-
-          <div className="overflow-x-auto rounded-lg border border-slate-200">
-            {tab === 'pekerja' ? (
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-700">
-                  <tr>
-                    <th className="p-2">No</th>
-                    <th className="p-2 min-w-[160px]">Nama</th>
-                    <th className="p-2 min-w-[120px]">Tempat Lahir</th>
-                    <th className="p-2 min-w-[115px]">Tgl Lahir</th>
-                    <th className="p-2 w-16">L/P</th>
-                    <th className="p-2 min-w-[220px]">Alamat Domisili</th>
-                    <th className="p-2 min-w-[120px]">Warga Negara</th>
-                    <th className="p-2 min-w-[110px]">PP No</th>
-                    <th className="p-2 min-w-[115px]">PP Exp</th>
-                    <th className="p-2 min-w-[100px]">IMTA</th>
-                    <th className="p-2 min-w-[180px]">No NPTKA</th>
-                    <th className="p-2 min-w-[180px]">Jabatan</th>
-                    <th className="p-2 min-w-[160px]">KITAS No</th>
-                    <th className="p-2 min-w-[115px]">KITAS Exp</th>
-                    <th className="p-2 min-w-[180px]">Kantor Imigrasi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {pekerja.map((row, i) => (
-                    <tr key={i} className="hover:bg-slate-50">
-                      <td className="p-1.5">
-                        <Input
-                          className="h-7 w-12 px-1.5 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20"
-                          value={row.no_urut}
-                          onChange={(e) => updatePekerja(i, 'no_urut', Number(e.target.value) || 0)}
-                        />
-                      </td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.nama} onChange={(e) => updatePekerja(i, 'nama', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.tempat_lahir} onChange={(e) => updatePekerja(i, 'tempat_lahir', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.tgl_lahir} onChange={(e) => updatePekerja(i, 'tgl_lahir', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 w-12 px-1.5 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.jenis_kelamin} onChange={(e) => updatePekerja(i, 'jenis_kelamin', e.target.value.toUpperCase())} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.alamat_domisili} onChange={(e) => updatePekerja(i, 'alamat_domisili', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.warga_negara} onChange={(e) => updatePekerja(i, 'warga_negara', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.pp_no} onChange={(e) => updatePekerja(i, 'pp_no', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.pp_exp_date} onChange={(e) => updatePekerja(i, 'pp_exp_date', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.notifikasi_exp_imta} onChange={(e) => updatePekerja(i, 'notifikasi_exp_imta', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.no_notifikasi_nptka} onChange={(e) => updatePekerja(i, 'no_notifikasi_nptka', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.jabatan} onChange={(e) => updatePekerja(i, 'jabatan', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.kitas_no} onChange={(e) => updatePekerja(i, 'kitas_no', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.kitas_exp_date} onChange={(e) => updatePekerja(i, 'kitas_exp_date', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.kantor_imigrasi} onChange={(e) => updatePekerja(i, 'kantor_imigrasi', e.target.value)} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-700">
-                  <tr>
-                    <th className="p-2">No</th>
-                    <th className="p-2 min-w-[160px]">Nama</th>
-                    <th className="p-2 min-w-[120px]">Tempat Lahir</th>
-                    <th className="p-2 min-w-[115px]">Tgl Lahir</th>
-                    <th className="p-2 w-16">L/P</th>
-                    <th className="p-2 min-w-[220px]">Alamat Domisili</th>
-                    <th className="p-2 min-w-[120px]">Warga Negara</th>
-                    <th className="p-2 min-w-[110px]">PP No</th>
-                    <th className="p-2 min-w-[115px]">PP Exp</th>
-                    <th className="p-2 min-w-[80px]">Visa</th>
-                    <th className="p-2 min-w-[160px]">Stay Permit</th>
-                    <th className="p-2 min-w-[115px]">Tgl Datang</th>
-                    <th className="p-2 min-w-[115px]">Visa Exp</th>
-                    <th className="p-2 min-w-[160px]">Tujuan</th>
-                    <th className="p-2 min-w-[180px]">Kantor Imigrasi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {tamu.map((row, i) => (
-                    <tr key={i} className="hover:bg-slate-50">
-                      <td className="p-1.5">
-                        <Input
-                          className="h-7 w-12 px-1.5 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20"
-                          value={row.no_urut}
-                          onChange={(e) => updateTamu(i, 'no_urut', Number(e.target.value) || 0)}
-                        />
-                      </td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.nama} onChange={(e) => updateTamu(i, 'nama', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.tempat_lahir} onChange={(e) => updateTamu(i, 'tempat_lahir', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.tgl_lahir} onChange={(e) => updateTamu(i, 'tgl_lahir', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 w-12 px-1.5 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.jenis_kelamin} onChange={(e) => updateTamu(i, 'jenis_kelamin', e.target.value.toUpperCase())} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.alamat_domisili} onChange={(e) => updateTamu(i, 'alamat_domisili', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.warga_negara} onChange={(e) => updateTamu(i, 'warga_negara', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.pp_no} onChange={(e) => updateTamu(i, 'pp_no', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.pp_exp_date} onChange={(e) => updateTamu(i, 'pp_exp_date', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.tipe_visa} onChange={(e) => updateTamu(i, 'tipe_visa', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.stay_permit_number} onChange={(e) => updateTamu(i, 'stay_permit_number', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.tanggal_kedatangan} onChange={(e) => updateTamu(i, 'tanggal_kedatangan', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.masa_berlaku_visa_itas} onChange={(e) => updateTamu(i, 'masa_berlaku_visa_itas', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.tujuan_kedatangan} onChange={(e) => updateTamu(i, 'tujuan_kedatangan', e.target.value)} /></td>
-                      <td className="p-1.5"><Input className="h-7 px-2 text-xs border-slate-300 focus:border-red-500 focus:ring-red-500/20" value={row.kantor_imigrasi} onChange={(e) => updateTamu(i, 'kantor_imigrasi', e.target.value)} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t border-slate-200 px-6 py-4 bg-slate-50">
-          <Button variant="outline" onClick={onClose} disabled={saving}>
-            Batal
+        {/* Content Body */}
+        <div className={`flex flex-1 overflow-hidden bg-[#F6F4EF]/30 ${layoutMode === 'split-row' ? 'flex-col' : 'flex-row'}`}>
+          {/* PDF Panel */}
+          {showPdf && pdfUrl && (
+            <div
+              className={`bg-slate-800 relative transition-none ${
+                layoutMode === 'split-row'
+                  ? 'w-full h-[40%] border-b border-[#E5E2DC]'
+                  : 'h-full flex-shrink-0'
+              }`}
+              style={layoutMode === 'split-col' ? { width: `${pdfWidthPercent}%` } : undefined}
+            >
+              <iframe
+                src={`${pdfUrl}#toolbar=0&navpanes=0&view=FitH`}
+                className="h-full w-full"
+                title="PDF Preview"
+              />
+              <div className="absolute top-4 right-4 bg-black/40 text-white text-[10px] px-2 py-1 rounded backdrop-blur-sm pointer-events-none uppercase font-bold tracking-tighter">
+                Dokumen Asli
+              </div>
+            </div>
+          )}
+
+          {/* Resizable Divider (Only in split-col mode when PDF is shown) */}
+          {showPdf && pdfUrl && layoutMode === 'split-col' && (
+            <div
+              className="w-2 bg-[#E5E2DC] hover:bg-[#7A0C0C]/50 cursor-col-resize flex items-center justify-center transition-colors group relative select-none flex-shrink-0"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                isDraggingRef.current = true;
+                document.body.style.cursor = 'col-resize';
+                document.body.style.userSelect = 'none';
+              }}
+            >
+              <div className="h-8 w-1 rounded-full bg-slate-400 group-hover:bg-[#7A0C0C]" />
+            </div>
+          )}
+
+          {/* Right/Bottom Panel: Editable Tables */}
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            {/* Toolbar */}
+            <div className="bg-white/80 backdrop-blur-md border-b border-[#E5E2DC] p-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-20 shadow-sm">
+               <div className="flex items-center gap-4 flex-wrap">
+                  <div className="w-64">
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Label Batch / Periode
+                    </label>
+                    <Input
+                      className="h-9 rounded-lg border-[#E5E2DC] bg-white px-3 text-xs text-slate-900 focus:border-[#7A0C0C] focus:ring-1 focus:ring-[#7A0C0C]"
+                      value={batchName}
+                      onChange={(e) => setBatchName(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex gap-1.5 self-end">
+                    <button
+                      type="button"
+                      onClick={() => setTab('pekerja')}
+                      className={`rounded-lg px-4 py-2 text-xs font-bold transition shadow-sm ${
+                        tab === 'pekerja'
+                          ? 'bg-[#7A0C0C] text-white'
+                          : 'bg-white border border-[#E5E2DC] text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      Organik TKA ({pekerja.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab('tamu')}
+                      className={`rounded-lg px-4 py-2 text-xs font-bold transition shadow-sm ${
+                        tab === 'tamu'
+                          ? 'bg-[#7A0C0C] text-white'
+                          : 'bg-white border border-[#E5E2DC] text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      Visitor ({tamu.length})
+                    </button>
+                  </div>
+               </div>
+               
+               <div className="flex items-center gap-3">
+                 {/* Quick horizontal scroll helpers */}
+                 <div className="hidden sm:flex items-center gap-1 bg-white border border-[#E5E2DC] px-2 py-1 rounded-lg text-xs">
+                   <button
+                     type="button"
+                     onClick={() => scrollTableHorizontal('left')}
+                     className="px-1.5 py-0.5 text-slate-500 hover:text-slate-900 font-bold transition"
+                     title="Geser ke Kiri"
+                   >
+                     ←
+                   </button>
+                   <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1">
+                     <ArrowLeftRight className="h-3 w-3" /> Geser Kolom
+                   </span>
+                   <button
+                     type="button"
+                     onClick={() => scrollTableHorizontal('right')}
+                     className="px-1.5 py-0.5 text-slate-500 hover:text-slate-900 font-bold transition"
+                     title="Geser ke Kanan"
+                   >
+                     →
+                   </button>
+                 </div>
+
+                 {data.warnings.length > 0 && (
+                    <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg text-[10px] text-amber-800 font-medium">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      <span>{data.warnings.length} Masalah deteksi ditemukan. Cek sel kuning.</span>
+                    </div>
+                 )}
+               </div>
+            </div>
+
+            {/* Table Area (Flex-1 min-w-0 overflow-auto with sticky headers & columns) */}
+            <div ref={tableContainerRef} className="flex-1 min-w-0 overflow-auto p-4 bg-[#F6F4EF]/20">
+              <div className="rounded-xl border border-[#E5E2DC] bg-white shadow-sm inline-block min-w-full">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-slate-50 text-slate-500 font-bold uppercase tracking-widest sticky top-0 z-20 border-b border-[#E5E2DC]">
+                    {tab === 'pekerja' ? (
+                      <tr>
+                        <th className="p-3 border-r border-slate-100 w-12 text-center sticky left-0 z-30 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">#</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[240px] sticky left-12 z-30 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">Nama Lengkap</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[140px]">Tempat Lahir</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[120px]">Tgl Lahir</th>
+                        <th className="p-3 border-r border-slate-100 w-14 text-center">L/P</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[260px]">Alamat Domisili</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[140px]">Kewarganegaraan</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[130px]">No. Paspor</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[120px]">Paspor Exp</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[110px]">IMTA Exp</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[200px]">No NPTKA</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[220px]">Jabatan</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[180px]">No. KITAS</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[120px]">KITAS Exp</th>
+                        <th className="p-3 min-w-[220px]">Kantor Imigrasi</th>
+                      </tr>
+                    ) : (
+                      <tr>
+                        <th className="p-3 border-r border-slate-100 w-12 text-center sticky left-0 z-30 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">#</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[240px] sticky left-12 z-30 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">Nama Lengkap</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[140px]">Tempat Lahir</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[120px]">Tgl Lahir</th>
+                        <th className="p-3 border-r border-slate-100 w-14 text-center">L/P</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[260px]">Alamat Domisili</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[140px]">Kewarganegaraan</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[130px]">No. Paspor</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[120px]">Paspor Exp</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[100px]">Visa</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[180px]">Stay Permit No</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[120px]">Tgl Datang</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[120px]">Visa Exp</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[200px]">Tujuan</th>
+                        <th className="p-3 min-w-[220px]">Kantor Imigrasi</th>
+                      </tr>
+                    )}
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {tab === 'pekerja' ? (
+                      pekerja.map((row, i) => (
+                        <tr key={i} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="p-1 border-r border-slate-100 text-center text-[10px] text-slate-400 font-mono sticky left-0 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">{row.no_urut}</td>
+                          <td className="p-1 border-r border-slate-100 sticky left-12 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">
+                            <Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('nama', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.nama} onChange={(e) => updatePekerja(i, 'nama', e.target.value)} />
+                          </td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('tempat_lahir', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.tempat_lahir || ''} onChange={(e) => updatePekerja(i, 'tempat_lahir', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('tgl_lahir', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.tgl_lahir || ''} onChange={(e) => updatePekerja(i, 'tgl_lahir', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs text-center uppercase ${hasWarning('jenis_kelamin', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.jenis_kelamin || ''} onChange={(e) => updatePekerja(i, 'jenis_kelamin', e.target.value.toUpperCase())} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('alamat_domisili', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.alamat_domisili || ''} onChange={(e) => updatePekerja(i, 'alamat_domisili', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs uppercase ${hasWarning('warga_negara', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.warga_negara || ''} onChange={(e) => updatePekerja(i, 'warga_negara', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className="h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs font-mono" value={row.pp_no} onChange={(e) => updatePekerja(i, 'pp_no', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('pp_exp', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.pp_exp_date || ''} onChange={(e) => updatePekerja(i, 'pp_exp_date', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className="h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs" value={row.notifikasi_exp_imta || ''} onChange={(e) => updatePekerja(i, 'notifikasi_exp_imta', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className="h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs" value={row.no_notifikasi_nptka || ''} onChange={(e) => updatePekerja(i, 'no_notifikasi_nptka', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('jabatan', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.jabatan || ''} onChange={(e) => updatePekerja(i, 'jabatan', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className="h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs font-mono" value={row.kitas_no || ''} onChange={(e) => updatePekerja(i, 'kitas_no', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('kitas_exp', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.kitas_exp_date || ''} onChange={(e) => updatePekerja(i, 'kitas_exp_date', e.target.value)} /></td>
+                          <td className="p-1"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('kantor_imigrasi', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.kantor_imigrasi || ''} onChange={(e) => updatePekerja(i, 'kantor_imigrasi', e.target.value)} /></td>
+                        </tr>
+                      ))
+                    ) : (
+                      tamu.map((row, i) => (
+                        <tr key={i} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="p-1 border-r border-slate-100 text-center text-[10px] text-slate-400 font-mono sticky left-0 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">{row.no_urut}</td>
+                          <td className="p-1 border-r border-slate-100 sticky left-12 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">
+                            <Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('nama', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.nama} onChange={(e) => updateTamu(i, 'nama', e.target.value)} />
+                          </td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('tempat_lahir', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.tempat_lahir || ''} onChange={(e) => updateTamu(i, 'tempat_lahir', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('tgl_lahir', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.tgl_lahir || ''} onChange={(e) => updateTamu(i, 'tgl_lahir', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs text-center uppercase ${hasWarning('jenis_kelamin', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.jenis_kelamin || ''} onChange={(e) => updateTamu(i, 'jenis_kelamin', e.target.value.toUpperCase())} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('alamat_domisili', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.alamat_domisili || ''} onChange={(e) => updateTamu(i, 'alamat_domisili', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs uppercase ${hasWarning('warga_negara', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.warga_negara || ''} onChange={(e) => updateTamu(i, 'warga_negara', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className="h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs font-mono" value={row.pp_no} onChange={(e) => updateTamu(i, 'pp_no', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('pp_exp', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.pp_exp_date || ''} onChange={(e) => updateTamu(i, 'pp_exp_date', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className="h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs" value={row.tipe_visa || ''} onChange={(e) => updateTamu(i, 'tipe_visa', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className="h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs font-mono" value={row.stay_permit_number || ''} onChange={(e) => updateTamu(i, 'stay_permit_number', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('kedatangan', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.tanggal_kedatangan || ''} onChange={(e) => updateTamu(i, 'tanggal_kedatangan', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('visa_exp', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.masa_berlaku_visa_itas || ''} onChange={(e) => updateTamu(i, 'masa_berlaku_visa_itas', e.target.value)} /></td>
+                          <td className="p-1 border-r border-slate-100"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('tujuan', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.tujuan_kedatangan || ''} onChange={(e) => updateTamu(i, 'tujuan_kedatangan', e.target.value)} /></td>
+                          <td className="p-1"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('kantor_imigrasi', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.kantor_imigrasi || ''} onChange={(e) => updateTamu(i, 'kantor_imigrasi', e.target.value)} /></td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer with pl-16 / safe padding left for DevTools */}
+        <div className="flex items-center justify-end gap-3 border-t border-[#E5E2DC] px-8 py-5 bg-white z-30 relative shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] pl-16">
+          <div className="mr-auto flex items-center gap-2 text-xs text-slate-400 font-medium">
+             <div className="h-2 w-2 rounded-full bg-amber-400" />
+             Sel berwarna kuning menandakan format data perlu diperiksa manual
+          </div>
+          <Button variant="outline" onClick={onClose} disabled={saving} className="rounded-xl border-[#E5E2DC] text-slate-700 hover:bg-slate-50 h-11 px-6 font-bold">
+            Batalkan & Hapus
           </Button>
-          <Button onClick={handleCommit} disabled={saving} className="bg-red-600 hover:bg-red-700 text-white">
-            <CheckCircle2 className="mr-2 h-4 w-4" />
-            {saving ? 'Menyimpan...' : 'Simpan ke Database'}
+          <Button onClick={handleCommit} disabled={saving} className="bg-[#7A0C0C] hover:bg-[#5E0909] text-white rounded-xl shadow-lg h-11 px-8 font-bold transition-all active:scale-95">
+            {saving ? (
+              <span className="flex items-center">
+                <svg className="animate-spin -ml-1 mr-3 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                Menyimpan...
+              </span>
+            ) : (
+              <>
+                <CheckCircle2 className="mr-2 h-5 w-5" />
+                Finalisasi & Simpan
+              </>
+            )}
           </Button>
         </div>
       </div>

@@ -9,7 +9,10 @@ function sqlVal(v: unknown): string {
 
 export async function GET(req: Request) {
   try {
-    const batchId = new URL(req.url).searchParams.get('batchId') || undefined;
+    const url = new URL(req.url);
+    const batchId = url.searchParams.get('batchId') || undefined;
+    const table = url.searchParams.get('table');
+
     const { batches, tka_pekerja, tka_tamu_asing } = await listRecords({ batchId });
     const batchMap = new Map(batches.map((b) => [b.id, b.batch_name]));
 
@@ -17,57 +20,63 @@ export async function GET(req: Request) {
       '-- Export SQL TKA KEK Gresik',
       `-- Generated: ${new Date().toISOString()}`,
       '',
-      `CREATE TABLE IF NOT EXISTS tka_pekerja (
-  no_urut INT NOT NULL,
-  periode_batch VARCHAR(100) NOT NULL,
-  nama VARCHAR(120) NOT NULL,
-  tempat_lahir VARCHAR(80) NOT NULL,
-  tgl_lahir DATE NOT NULL,
-  jenis_kelamin CHAR(1) NOT NULL,
-  alamat_domisili TEXT NOT NULL,
-  warga_negara VARCHAR(60) NOT NULL,
-  pp_no VARCHAR(30) NOT NULL,
-  pp_exp_date DATE NOT NULL,
-  notifikasi_exp_imta VARCHAR(30) NOT NULL,
-  no_notifikasi_nptka VARCHAR(50) NOT NULL,
-  jabatan VARCHAR(120) NOT NULL,
-  kitas_no VARCHAR(40) NOT NULL,
-  kitas_exp_date DATE NOT NULL,
-  kantor_imigrasi VARCHAR(80) NOT NULL
-);`,
-      '',
-      `CREATE TABLE IF NOT EXISTS tka_tamu_asing (
-  no_urut INT NOT NULL,
-  periode_batch VARCHAR(100) NOT NULL,
-  nama VARCHAR(120) NOT NULL,
-  tempat_lahir VARCHAR(80) NOT NULL,
-  tgl_lahir DATE NOT NULL,
-  jenis_kelamin CHAR(1) NOT NULL,
-  alamat_domisili TEXT NOT NULL,
-  warga_negara VARCHAR(60) NOT NULL,
-  pp_no VARCHAR(30) NOT NULL,
-  pp_exp_date DATE NOT NULL,
-  tipe_visa VARCHAR(10) NOT NULL,
-  stay_permit_number VARCHAR(40) NOT NULL,
-  tanggal_kedatangan DATE NOT NULL,
-  masa_berlaku_visa_itas DATE NOT NULL,
-  tujuan_kedatangan VARCHAR(60) NOT NULL,
-  kantor_imigrasi VARCHAR(80) NOT NULL
-);`,
-      '',
     ];
 
-    if (tka_pekerja.length > 0) {
+    if (!table || table === 'tka_pekerja') {
+      lines.push(`CREATE TABLE IF NOT EXISTS tka_pekerja (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  batch_id UUID NOT NULL,
+  no_urut INT NOT NULL,
+  nama VARCHAR(120) NOT NULL,
+  tempat_lahir VARCHAR(80),
+  tgl_lahir DATE,
+  jenis_kelamin CHAR(1),
+  alamat_domisili TEXT,
+  warga_negara VARCHAR(60),
+  pp_no VARCHAR(30) NOT NULL,
+  pp_exp_date DATE,
+  notifikasi_exp_imta VARCHAR(30),
+  no_notifikasi_nptka VARCHAR(50),
+  jabatan VARCHAR(120),
+  kitas_no VARCHAR(40),
+  kitas_exp_date DATE,
+  kantor_imigrasi VARCHAR(80)
+);`, '');
+    }
+
+    if (!table || table === 'tka_tamu_asing') {
+      lines.push(`CREATE TABLE IF NOT EXISTS tka_tamu_asing (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  batch_id UUID NOT NULL,
+  no_urut INT NOT NULL,
+  nama VARCHAR(120) NOT NULL,
+  tempat_lahir VARCHAR(80),
+  tgl_lahir DATE,
+  jenis_kelamin CHAR(1),
+  alamat_domisili TEXT,
+  warga_negara VARCHAR(60),
+  pp_no VARCHAR(30) NOT NULL,
+  pp_exp_date DATE,
+  tipe_visa VARCHAR(10),
+  stay_permit_number VARCHAR(40),
+  tanggal_kedatangan DATE,
+  masa_berlaku_visa_itas DATE,
+  tujuan_kedatangan VARCHAR(60),
+  kantor_imigrasi VARCHAR(80)
+);`, '');
+    }
+
+    if (tka_pekerja.length > 0 && (!table || table === 'tka_pekerja')) {
       lines.push(
-        'INSERT INTO tka_pekerja (no_urut, periode_batch, nama, tempat_lahir, tgl_lahir, jenis_kelamin, alamat_domisili, warga_negara, pp_no, pp_exp_date, notifikasi_exp_imta, no_notifikasi_nptka, jabatan, kitas_no, kitas_exp_date, kantor_imigrasi) VALUES'
+        'INSERT INTO tka_pekerja (batch_id, no_urut, nama, tempat_lahir, tgl_lahir, jenis_kelamin, alamat_domisili, warga_negara, pp_no, pp_exp_date, notifikasi_exp_imta, no_notifikasi_nptka, jabatan, kitas_no, kitas_exp_date, kantor_imigrasi) VALUES'
       );
       lines.push(
         tka_pekerja
           .map(
             (r) =>
               `(${[
+                r.batch_id || '00000000-0000-0000-0000-000000000000',
                 r.no_urut,
-                batchMap.get(r.batch_id || '') || '-',
                 r.nama,
                 r.tempat_lahir,
                 r.tgl_lahir,
@@ -91,17 +100,17 @@ export async function GET(req: Request) {
       lines.push('');
     }
 
-    if (tka_tamu_asing.length > 0) {
+    if (tka_tamu_asing.length > 0 && (!table || table === 'tka_tamu_asing')) {
       lines.push(
-        'INSERT INTO tka_tamu_asing (no_urut, periode_batch, nama, tempat_lahir, tgl_lahir, jenis_kelamin, alamat_domisili, warga_negara, pp_no, pp_exp_date, tipe_visa, stay_permit_number, tanggal_kedatangan, masa_berlaku_visa_itas, tujuan_kedatangan, kantor_imigrasi) VALUES'
+        'INSERT INTO tka_tamu_asing (batch_id, no_urut, nama, tempat_lahir, tgl_lahir, jenis_kelamin, alamat_domisili, warga_negara, pp_no, pp_exp_date, tipe_visa, stay_permit_number, tanggal_kedatangan, masa_berlaku_visa_itas, tujuan_kedatangan, kantor_imigrasi) VALUES'
       );
       lines.push(
         tka_tamu_asing
           .map(
             (r) =>
               `(${[
+                r.batch_id || '00000000-0000-0000-0000-000000000000',
                 r.no_urut,
-                batchMap.get(r.batch_id || '') || '-',
                 r.nama,
                 r.tempat_lahir,
                 r.tgl_lahir,

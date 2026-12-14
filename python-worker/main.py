@@ -1,14 +1,32 @@
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile, Header
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from config import MAX_PDF_BYTES
 from extraction.ocr import extract_table_grid
 from extraction.parser import parse_tables
 from extraction.pdf_processor import render_pdf_pages
 from extraction.sql_generator import generate_sql_dump
+from typing import Optional
 import tempfile
 import os
 
 app = FastAPI(title="TKA PDF Extraction Worker")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def verify_api_key(authorization: Optional[str] = Header(None)):
+    expected_key = os.getenv("WORKER_API_KEY")
+    if not expected_key:
+        return
+    if not authorization or authorization != f"Bearer {expected_key}":
+        raise HTTPException(status_code=401, detail="Unauthorized: Invalid API Key")
 
 
 @app.get("/health")
@@ -17,39 +35,63 @@ def health():
 
 
 @app.post("/extract")
-async def extract_pdf(file: UploadFile = File(...)):
+async def extract_pdf(file: UploadFile = File(...), authorization: Optional[str] = Header(None)):
+    verify_api_key(authorization)
     pdf_bytes = await file.read()
     if len(pdf_bytes) > MAX_PDF_BYTES:
         raise HTTPException(status_code=413, detail="PDF melebihi batas 50MB")
     if not pdf_bytes.startswith(b"%PDF-"):
         raise HTTPException(status_code=400, detail="File bukan PDF yang valid")
 
-    images = render_pdf_pages(pdf_bytes)
-    pages_tables = [extract_table_grid(img) for img in images]
+    import pypdfium2 as pdfium
+    from config import RENDER_SCALE
+
+    pdf = pdfium.PdfDocument(pdf_bytes)
+    total_pages = len(pdf)
+    try:
+        pages_tables = []
+        for page in pdf:
+            img = page.render(scale=RENDER_SCALE).to_pil()
+            pages_tables.append(extract_table_grid(img, pdf_page=page))
+    finally:
+        pdf.close()
+    
     result = parse_tables(pages_tables)
     return {
         "filename": file.filename,
-        "pages": len(images),
+        "pages": total_pages,
         **result,
     }
 
 
 @app.post("/extract-to-sql")
-async def extract_pdf_to_sql(file: UploadFile = File(...)):
+async def extract_pdf_to_sql(file: UploadFile = File(...), authorization: Optional[str] = Header(None)):
     """Extract PDF → return raw data untuk verification modal."""
+    verify_api_key(authorization)
     pdf_bytes = await file.read()
     if len(pdf_bytes) > MAX_PDF_BYTES:
         raise HTTPException(status_code=413, detail="PDF melebihi batas 50MB")
     if not pdf_bytes.startswith(b"%PDF-"):
         raise HTTPException(status_code=400, detail="File bukan PDF yang valid")
 
-    images = render_pdf_pages(pdf_bytes)
-    pages_tables = [extract_table_grid(img) for img in images]
+    import pypdfium2 as pdfium
+    from config import RENDER_SCALE
+
+    pdf = pdfium.PdfDocument(pdf_bytes)
+    total_pages = len(pdf)
+    try:
+        pages_tables = []
+        for page in pdf:
+            img = page.render(scale=RENDER_SCALE).to_pil()
+            pages_tables.append(extract_table_grid(img, pdf_page=page))
+    finally:
+        pdf.close()
+    
     result = parse_tables(pages_tables)
     
     return {
         "filename": file.filename,
-        "pages": len(images),
+        "pages": total_pages,
         "tka_pekerja": result.get("tka_pekerja", []),
         "tka_tamu_asing": result.get("tka_tamu_asing", []),
         "warnings": result.get("warnings", []),

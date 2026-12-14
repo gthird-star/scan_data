@@ -14,11 +14,36 @@ DATE_FORMATS = (
 
 
 def normalize_date(raw: str) -> tuple[str | None, str | None]:
-    cleaned = " ".join((raw or "").strip().split())
-    # Fix common OCR artifacts in dates: "29-10- 1966", "31-05 1983", "3-0ct-26"
+    if not raw:
+        return None, "Tanggal kosong"
+        
+    cleaned = " ".join(raw.strip().split())
     cleaned = re.sub(r"\s*-\s*", "-", cleaned)
+    
+    # Fuzzy month correction for OCR common mistakes
+    month_corrections = {
+        r"De|Dcc|Oec|Des": "Dec",
+        r"Juf|Jui|Ju1": "Jul",
+        r"Jau|Jam": "Jan",
+        r"Peb": "Feb",
+        r"Agt|Agu": "Aug",
+        r"Okt": "Oct",
+        r"Nop": "Nov",
+    }
+    for pattern, replacement in month_corrections.items():
+        cleaned = re.sub(rf"\b({pattern})\b", replacement, cleaned, flags=re.IGNORECASE)
+
     cleaned = re.sub(r"^(\d{1,2}-\d{1,2})\s+(\d{2,4})$", r"\1-\2", cleaned)
+    cleaned = re.sub(r"-0[^\w\s\d]+t-", "-Oct-", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"-0ct-", "-Oct-", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(\d+)-?[Jj]ub-?", r"\1-Jul-", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"^9e", "9-", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"^S-", "5-", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"^S(Jul|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)", r"5-\1", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(\d+)-?([sS])(Jul|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)", r"\1-Jul\3", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(\d+)-?(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(\d{2,4})", r"\1-\2-\3", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(\d+)(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(\d{2,4})", r"\1-\2-\3", cleaned, flags=re.IGNORECASE)
+    
     if not cleaned:
         return None, "Tanggal kosong"
     for fmt in DATE_FORMATS:
@@ -40,5 +65,8 @@ def split_birth_info(raw: str) -> tuple[str, str | None, str | None]:
 
 
 def clean_gender(raw: str) -> str:
-    val = re.sub(r"[^LP]", "", (raw or "").upper())
+    val = (raw or "").upper()
+    # Handle common misreads for L
+    val = val.replace('1', 'L').replace('I', 'L').replace('|', 'L')
+    val = re.sub(r"[^LP]", "", val)
     return val[0] if val else ""

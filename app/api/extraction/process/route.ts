@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 
 const MAX_BYTES = 50 * 1024 * 1024;
 
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
+
 export async function POST(req: Request) {
   try {
     const formData = await req.formData();
