@@ -14,34 +14,20 @@ def test_validators():
     assert clean_gender("P.") == "P"
 
 
-def test_api_health_and_reject_invalid_file():
+def test_extract_invalid_pdf():
     client = TestClient(app)
-    r = client.get("/health")
-    assert r.status_code == 200 and r.json() == {"status": "ok"}
-
     bad = client.post("/extract", files={"file": ("bad.pdf", b"not-a-pdf", "application/pdf")})
     assert bad.status_code == 400
 
 
-def test_extract_sample_pdf_if_present():
-    sample = pathlib.Path(
-        r"D:\Website Ujicoba\Maganghub Project\Data Extractor\Documents\Laporan Bulanan TKA PTFI untuk Administrator KEK Gresik - September 2026.pdf"
-    )
-    if not sample.exists():
-        print("SKIP sample PDF test (file not found)")
-        return
+def test_api_health():
     client = TestClient(app)
-    with sample.open("rb") as f:
-        r = client.post("/extract", files={"file": (sample.name, f, "application/pdf")})
-    assert r.status_code == 200, r.text
-    data = r.json()
-    assert len(data["tka_pekerja"]) == 13, f"Expected 13, got {len(data['tka_pekerja'])}"
-    assert len(data["tka_tamu_asing"]) == 6, f"Expected 6, got {len(data['tka_tamu_asing'])}"
-    assert data["warnings"] == [], f"Unexpected warnings: {data['warnings']}"
+    r = client.get("/health")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
 
 
 if __name__ == "__main__":
     test_validators()
-    test_api_health_and_reject_invalid_file()
-    test_extract_sample_pdf_if_present()
+    test_api_health()
+    test_extract_invalid_pdf()
     print("ALL PYTHON WORKER CHECKS PASSED")

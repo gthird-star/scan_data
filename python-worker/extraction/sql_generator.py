@@ -1,6 +1,7 @@
 def generate_sql_dump(parsed_data: dict) -> str:
     """Generate SQL script dari parsed extraction result untuk export/backup."""
     lines = []
+    batch_id = parsed_data.get('batch_id', '00000000-0000-0000-0000-000000000000')
     
     # Schema
     lines.append("-- ===== SCHEMA =====\n")
@@ -56,22 +57,22 @@ def generate_sql_dump(parsed_data: dict) -> str:
     if parsed_data.get("tka_pekerja"):
         lines.append("-- TKA Pekerja\n")
         for row in parsed_data["tka_pekerja"]:
-            stmt = _build_insert_pekerja(row)
+            stmt = _build_insert_pekerja(row, batch_id)
             lines.append(stmt)
         lines.append("")
     
     if parsed_data.get("tka_tamu_asing"):
         lines.append("-- TKA Tamu Asing\n")
         for row in parsed_data["tka_tamu_asing"]:
-            stmt = _build_insert_tamu(row)
+            stmt = _build_insert_tamu(row, batch_id)
             lines.append(stmt)
         lines.append("")
     
     return "\n".join(lines)
 
 
-def _build_insert_pekerja(row: dict) -> str:
-    """Build INSERT for tka_pekerja (placeholder batch_id)."""
+def _build_insert_pekerja(row: dict, batch_id: str) -> str:
+    """Build INSERT for tka_pekerja."""
     cols = [
         "batch_id", "no_urut", "nama", "tempat_lahir", "tgl_lahir",
         "jenis_kelamin", "alamat_domisili", "warga_negara", "pp_no",
@@ -79,7 +80,7 @@ def _build_insert_pekerja(row: dict) -> str:
         "jabatan", "kitas_no", "kitas_exp_date", "kantor_imigrasi"
     ]
     vals = [
-        "'{batch_id}'",  # placeholder
+        f"'{batch_id}'",
         row.get("no_urut"),
         f"'{_escape_sql(row.get('nama', ''))}'" if row.get("nama") else "NULL",
         f"'{_escape_sql(row.get('tempat_lahir', ''))}'" if row.get("tempat_lahir") else "NULL",
@@ -101,8 +102,8 @@ def _build_insert_pekerja(row: dict) -> str:
     return f"INSERT INTO tka_pekerja ({col_str}) VALUES ({val_str});"
 
 
-def _build_insert_tamu(row: dict) -> str:
-    """Build INSERT for tka_tamu_asing (placeholder batch_id)."""
+def _build_insert_tamu(row: dict, batch_id: str) -> str:
+    """Build INSERT for tka_tamu_asing."""
     cols = [
         "batch_id", "no_urut", "nama", "tempat_lahir", "tgl_lahir",
         "jenis_kelamin", "alamat_domisili", "warga_negara", "pp_no",
@@ -110,7 +111,7 @@ def _build_insert_tamu(row: dict) -> str:
         "masa_berlaku_visa_itas", "tujuan_kedatangan", "kantor_imigrasi"
     ]
     vals = [
-        "'{batch_id}'",  # placeholder
+        f"'{batch_id}'",
         row.get("no_urut"),
         f"'{_escape_sql(row.get('nama', ''))}'" if row.get("nama") else "NULL",
         f"'{_escape_sql(row.get('tempat_lahir', ''))}'" if row.get("tempat_lahir") else "NULL",
