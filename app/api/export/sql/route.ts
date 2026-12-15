@@ -17,7 +17,7 @@ export async function GET(req: Request) {
     const batchMap = new Map(batches.map((b) => [b.id, b.batch_name]));
 
     const lines: string[] = [
-      '-- Export SQL TKA KEK Gresik',
+      '-- Export SQL TKA Database',
       `-- Generated: ${new Date().toISOString()}`,
       '',
     ];

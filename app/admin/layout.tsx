@@ -97,7 +97,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {/* Footer */}
         <footer className="border-t border-[#E5E2DC] bg-white px-4 sm:px-8 py-4 text-center text-xs text-slate-500">
-          © 2026 PT Freeport Indonesia. Data Tenaga Kerja Asing - KEK Gresik • Portal Manajemen KEK Gresik
+          © 2026 TKA Document Extractor • Sistem Manajemen Data Tenaga Kerja Asing
         </footer>
       </div>
     </div>

@@ -7,6 +7,23 @@ import type { AuditEntry, ExtractionBatch, TkaPekerja, TkaTamuAsing } from './ty
 // ponytail: local JSON store fallback when Supabase env vars are absent; remove once Supabase is configured
 const LOCAL_STORE_PATH = path.join(process.cwd(), '.local-data', 'store.json');
 
+export async function deleteBatch(batchId: string) {
+  if (isSupabaseConfigured()) {
+    const sb = createServerSupabase();
+    await sb.from('tka_pekerja').delete().eq('batch_id', batchId);
+    await sb.from('tka_tamu_asing').delete().eq('batch_id', batchId);
+    const { error } = await sb.from('extraction_batches').delete().eq('id', batchId);
+    if (error) throw new Error(error.message);
+    return true;
+  }
+  const store = await readLocalStore();
+  store.batches = store.batches.filter((b) => b.id !== batchId);
+  store.tka_pekerja = store.tka_pekerja.filter((r) => r.batch_id !== batchId);
+  store.tka_tamu_asing = store.tka_tamu_asing.filter((r) => r.batch_id !== batchId);
+  await writeLocalStore(store);
+  return true;
+}
+
 interface LocalStore {
   batches: ExtractionBatch[];
   tka_pekerja: TkaPekerja[];
@@ -50,6 +67,12 @@ export async function saveVerifiedBatch(input: {
 
   if (isSupabaseConfigured()) {
     const sb = createServerSupabase();
+    // Mark previous batches with the exact same batch_name as superseded
+    await sb
+      .from('extraction_batches')
+      .update({ is_superseded: true })
+      .eq('batch_name', input.batchName);
+
     const { data: batch, error: batchErr } = await sb
       .from('extraction_batches')
       .insert({
@@ -57,6 +80,7 @@ export async function saveVerifiedBatch(input: {
         status: 'completed',
         pdf_file_path: input.filename,
         completed_at: now,
+        is_superseded: false,
       })
       .select('id')
       .single();
@@ -80,6 +104,18 @@ export async function saveVerifiedBatch(input: {
     }
 
     const audits = [
+      {
+        action: 'CREATE',
+        table_name: 'batch_import',
+        record_id: batch.id,
+        old_values: null,
+        new_values: {
+          batch_name: input.batchName,
+          filename: input.filename,
+          pekerja_count: insertedPekerja.length,
+          tamu_count: insertedTamu.length,
+        },
+      },
       ...insertedPekerja.map((row) => ({
         action: 'CREATE',
         table_name: 'tka_pekerja',
@@ -106,6 +142,13 @@ export async function saveVerifiedBatch(input: {
   }
 
   const store = await readLocalStore();
+  // Mark existing batches with exact same batch_name as superseded
+  store.batches.forEach((b) => {
+    if (b.batch_name.toLowerCase() === input.batchName.toLowerCase()) {
+      b.is_superseded = true;
+    }
+  });
+
   const batchId = randomUUID();
   store.batches.unshift({
     id: batchId,
@@ -114,6 +157,7 @@ export async function saveVerifiedBatch(input: {
     pdf_file_path: input.filename,
     created_at: now,
     completed_at: now,
+    is_superseded: false,
   });
 
   const savedPekerja = input.tka_pekerja.map((r) => ({ ...r, id: randomUUID(), batch_id: batchId }));
@@ -143,6 +187,20 @@ export async function saveVerifiedBatch(input: {
       timestamp: now,
     });
   }
+  store.audit_log.unshift({
+    id: randomUUID(),
+    action: 'CREATE',
+    table_name: 'batch_import',
+    record_id: batchId,
+    old_values: null,
+    new_values: {
+      batch_name: input.batchName,
+      filename: input.filename,
+      pekerja_count: savedPekerja.length,
+      tamu_count: savedTamu.length,
+    },
+    timestamp: now,
+  });
 
   await writeLocalStore(store);
   return { batchId, pekerjaCount: savedPekerja.length, tamuCount: savedTamu.length };

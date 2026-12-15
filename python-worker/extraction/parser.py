@@ -24,19 +24,21 @@ def clean_spacing(text: str) -> str:
     t = re.sub(r'([a-z])([A-Z])', r'\1 \2', text)
     t = re.sub(r'([A-Z])([A-Z][a-z])', r'\1 \2', t)
     
-    # If text is long and has NO spaces, it might be merged
-    if len(t) > 7 and " " not in t:
-        # Split using wordninja
+    # If text is from pure image OCR (all uppercase without spaces and no digits), use wordninja carefully
+    # Never apply wordninja to text that already has proper spaces or contains digits/symbols
+    if len(t) > 10 and " " not in t and not any(ch.isdigit() for ch in t):
+        # Only split if not containing known Indonesian/English name parts or keywords
         parts = wordninja.split(t)
         if len(parts) > 1:
-            if t.isupper():
-                t = " ".join(p.upper() for p in parts)
-            else:
-                t = " ".join(parts)
+            # Prevent over-splitting short words (avoid pieces of length 1 or 2 like A, B, AN, IL)
+            if all(len(p) >= 3 or p in ['MC', 'JR', 'ST', 'AV'] for p in parts):
+                if t.isupper():
+                    t = " ".join(p.upper() for p in parts)
+                else:
+                    t = " ".join(parts)
             
     # Polishing known common merges using keyword list
     for kw in TKA_KEYWORDS:
-        # Regex to find keyword joined with something else (e.g. KANTORIMIGRASI)
         t = re.sub(rf'({kw})([A-Z])', r'\1 \2', t, flags=re.IGNORECASE)
         t = re.sub(rf'([a-zA-Z])({kw})', r'\1 \2', t, flags=re.IGNORECASE)
 

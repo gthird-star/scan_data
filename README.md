@@ -1,4 +1,4 @@
-# TKA PDF Extractor (KEK Gresik)
+# TKA Document Extractor
 
 Aplikasi full-stack ekstraksi laporan bulanan TKA (PDF scan) ke PostgreSQL / SQL / Excel.
 
@@ -17,8 +17,7 @@ Aplikasi full-stack ekstraksi laporan bulanan TKA (PDF scan) ke PostgreSQL / SQL
    ```
 3. Jalankan Next.js:
    ```powershell
-   pnpm install
-   pnpm dev
+   npm run dev
    ```
 4. Buka `http://localhost:3005`.
 

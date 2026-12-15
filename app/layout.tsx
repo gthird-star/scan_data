@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'TKA PDF Extractor - KEK Gresik',
+  title: 'TKA Document Extractor - Portal Manajemen Data',
   description: 'Ekstraksi laporan bulanan TKA dari PDF scan ke database & SQL',
 };
 

@@ -141,7 +141,7 @@ def extract_table_grid(image: Image.Image, pdf_page=None) -> list[list[str]]:
                 
                 text_layer = textpage.get_text_bounded(x1_pt, y1_pt, x2_pt, y2_pt).strip()
                 if text_layer:
-                    # Clean up common PDF extraction artifacts
+                    # Clean up common PDF extraction artifacts (collapse spaces without wordninja over-splitting)
                     text_layer = " ".join(text_layer.split())
                     row_cells.append(text_layer)
                     continue
@@ -162,18 +162,23 @@ def extract_table_grid(image: Image.Image, pdf_page=None) -> list[list[str]]:
             cell_text = ""
             for i, item in enumerate(items):
                 if i > 0:
-                    prev = items[i-1]
-                    # Same line check (8px tolerance)
-                    if abs(item['cy'] - prev['cy']) < 8:
-                        # Gap check: ensure space if split
-                        cell_text += " "
-                    else:
-                        cell_text += " "
+                    cell_text += " "
                 cell_text += item['text']
             
             # Clean double spaces
             import re
-            row_cells.append(re.sub(r'\s+', ' ', cell_text).strip())
+            cleaned_text = re.sub(r'\s+', ' ', cell_text).strip()
+            
+            # If this is gender column, validate directly
+            if is_gender_col:
+                up = cleaned_text.upper()
+                if 'L' in up: cleaned_text = 'L'
+                elif 'P' in up: cleaned_text = 'P'
+                else:
+                    # Fallback single char OCR
+                    cleaned_text = _extract_single_char_sensitive(rgb, xs[c], ys[r], xs[c+1], ys[r+1])
+            
+            row_cells.append(cleaned_text)
             
         if any(row_cells):
             rows.append(row_cells)
