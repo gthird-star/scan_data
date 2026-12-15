@@ -43,9 +43,9 @@ export default function LoginPage() {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#7A0C0C] text-white font-bold text-lg shadow-sm">
             ⚡
           </div>
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">INDONESIA SEZ</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">TKA EXTRACTOR</span>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight mt-1">Admin Portal Login</h1>
-          <p className="text-xs text-slate-500 mt-1">Portal Manajemen KEK Gresik — Masukkan passcode administrator.</p>
+          <p className="text-xs text-slate-500 mt-1">Portal Manajemen Data — Masukkan passcode administrator.</p>
         </div>
         
         <div className="space-y-2">

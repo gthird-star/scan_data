@@ -45,12 +45,13 @@ export interface ExtractionBatch {
   pdf_file_path: string | null;
   created_at: string;
   completed_at: string | null;
+  is_superseded?: boolean;
 }
 
 export interface AuditEntry {
   id: string;
   action: 'CREATE' | 'UPDATE' | 'DELETE';
-  table_name: 'tka_pekerja' | 'tka_tamu_asing';
+  table_name: 'tka_pekerja' | 'tka_tamu_asing' | 'extraction_batches' | 'batch_import';
   record_id: string;
   old_values: Record<string, unknown> | null;
   new_values: Record<string, unknown> | null;

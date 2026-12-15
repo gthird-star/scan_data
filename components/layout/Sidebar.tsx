@@ -31,7 +31,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-slate-900 tracking-tight">INDONESIA SEZ</span>
+                <span className="text-xs font-bold text-slate-900 tracking-tight">TKA EXTRACTOR</span>
               </div>
               <div className="mt-0.5 flex items-center gap-2">
                 <span className="rounded bg-[#7A0C0C] px-1.5 py-0.5 text-[10px] font-bold text-white uppercase tracking-wide">
@@ -89,7 +89,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   return (
     <>
       {/* Desktop sidebar */}
-      <div className="hidden lg:block min-h-screen sticky top-0">{content}</div>
+      <div className="hidden lg:block h-screen sticky top-0 shrink-0 overflow-y-auto">{content}</div>
 
       {/* Mobile / Tablet Drawer */}
       {mobileOpen && (

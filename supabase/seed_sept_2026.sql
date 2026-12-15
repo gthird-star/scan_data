@@ -16,7 +16,7 @@ BEGIN
   VALUES (
     'September 2026',
     'completed',
-    'Laporan Bulanan TKA PTFI untuk Administrator KEK Gresik - September 2026.pdf',
+    'Laporan Bulanan TKA PT Maju Bersama - September 2026.pdf',
     now()
   )
   RETURNING id INTO v_batch_id;
