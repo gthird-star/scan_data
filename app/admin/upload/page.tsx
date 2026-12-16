@@ -135,6 +135,29 @@ export default function UploadPage() {
 
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Gagal mengekstrak PDF');
+      
+      // Auto-fill company from Excel detection if available
+      if (json.batch_name && json.sheet_previews) {
+        const parts = json.batch_name.split(' ');
+        const detectedComp = parts.filter((p: string) => !MONTHS.includes(p) && !YEARS.includes(p) && p !== 'PT').join(' ');
+        const finalComp = (parts[0] === 'PT' ? 'PT ' : '') + detectedComp;
+        
+        if (finalComp.length > 5) {
+          setCompany(finalComp);
+          if (!companies.includes(finalComp)) {
+             setCompanies(prev => [...prev, finalComp]);
+          }
+        }
+        
+        // Try to detect month/year from batch_name
+        for (const m of MONTHS) {
+          if (json.batch_name.includes(m)) setMonth(m);
+        }
+        for (const y of YEARS) {
+          if (json.batch_name.includes(y)) setYear(y);
+        }
+      }
+
       setExtracted(json as ExtractionResponse);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Terjadi kesalahan saat ekstraksi');
@@ -234,25 +257,25 @@ export default function UploadPage() {
 
         {/* File Dropzone */}
         <div className="mb-6">
-          <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">File PDF Laporan</label>
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">File Laporan (PDF/Excel/CSV)</label>
           <div className="relative">
             <input
               type="file"
-              accept=".pdf"
+              accept=".pdf,.xlsx,.xls,.csv"
               onChange={(e) => setFile(e.target.files?.[0] || null)}
               className="sr-only"
-              id="pdf-input"
+              id="file-input"
             />
             <label
-              htmlFor="pdf-input"
+              htmlFor="file-input"
               className="flex cursor-pointer items-center justify-center rounded-2xl border-2 border-dashed border-[#E5E2DC] bg-[#F6F4EF]/50 px-6 py-10 text-center transition hover:border-[#7A0C0C] hover:bg-white"
             >
               <div>
                 <FileUp className="mx-auto h-10 w-10 text-slate-400 mb-3" />
                 <p className="text-sm font-semibold text-slate-900">
-                  {file ? file.name : 'Pilih file PDF atau drag & drop di sini'}
+                  {file ? file.name : 'Pilih file PDF/Excel/CSV atau drag & drop di sini'}
                 </p>
-                <p className="text-xs text-slate-500 mt-1">Format PDF resmi laporan TKA (Maksimal 50MB)</p>
+                <p className="text-xs text-slate-500 mt-1">Format PDF, XLSX, XLS, atau CSV (Maksimal 50MB)</p>
               </div>
             </label>
           </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { X, AlertTriangle, CheckCircle2, Eye, EyeOff, Columns2, Rows2, ArrowLeftRight, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,11 +24,13 @@ export function VerifyModal({
   onClose,
   onSaved,
 }: VerifyModalProps) {
+  const router = useRouter();
   const [batchName, setBatchName] = useState(initialBatchName);
   const [pekerja, setPekerja] = useState<TkaPekerja[]>(data?.tka_pekerja || []);
   const [tamu, setTamu] = useState<TkaTamuAsing[]>(data?.tka_tamu_asing || []);
   const [tab, setTab] = useState<'pekerja' | 'tamu'>('pekerja');
   const [showPdf, setShowPdf] = useState(true);
+  const [activeSheet, setActiveSheet] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -57,6 +60,14 @@ export function VerifyModal({
       setBatchName(initialBatchName);
       setPekerja(data.tka_pekerja || []);
       setTamu(data.tka_tamu_asing || []);
+      if (data.sheet_previews) {
+        setActiveSheet(Object.keys(data.sheet_previews)[0]);
+      }
+      if (data.tka_pekerja?.length === 0 && (data.tka_tamu_asing?.length || 0) > 0) {
+        setTab('tamu');
+      } else {
+        setTab('pekerja');
+      }
       setError('');
     }
   }, [data, initialBatchName]);
@@ -171,10 +182,15 @@ export function VerifyModal({
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Gagal menyimpan data');
+      if (!res.ok) {
+        throw new Error(json.error || `Gagal menyimpan data (Status ${res.status})`);
+      }
       onSaved({ pekerjaCount: json.pekerjaCount, tamuCount: json.tamuCount }, json.batchId);
+      router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Gagal menyimpan');
+      const msg = e instanceof Error ? e.message : 'Gagal menyimpan data';
+      setError(msg);
+      alert(`Terjadi kesalahan saat menyimpan:\n${msg}`);
     } finally {
       setSaving(false);
     }
@@ -269,15 +285,15 @@ export function VerifyModal({
               </button>
             </div>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowPdf(!showPdf)}
-              className="rounded-xl border-[#E5E2DC] text-slate-700 hover:bg-slate-50 h-10 px-4"
-            >
-              {showPdf ? <EyeOff className="mr-2 h-4 w-4" /> : <Eye className="mr-2 h-4 w-4" />}
-              {showPdf ? 'Sembunyikan PDF' : 'Tampilkan PDF'}
-            </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowPdf(!showPdf)}
+                className="rounded-xl border-[#E5E2DC] text-slate-700 hover:bg-slate-50 h-10 px-4"
+              >
+                {showPdf ? <EyeOff className="mr-2 h-4 w-4" /> : <Eye className="mr-2 h-4 w-4" />}
+                {showPdf ? (data.sheet_previews ? (data.filename?.toLowerCase().endsWith('.csv') ? 'Sembunyikan CSV' : 'Sembunyikan Sheet') : 'Sembunyikan PDF') : (data.sheet_previews ? (data.filename?.toLowerCase().endsWith('.csv') ? 'Tampilkan CSV' : 'Tampilkan Sheet') : 'Tampilkan PDF')}
+              </Button>
             <div className="h-6 w-px bg-slate-200 mx-1" />
             <button onClick={onClose} aria-label="Tutup modal" className="rounded-xl p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 transition">
               <X className="h-6 w-6" />
@@ -287,29 +303,62 @@ export function VerifyModal({
 
         {/* Content Body */}
         <div className={`flex flex-1 overflow-hidden bg-[#F6F4EF]/30 ${layoutMode === 'split-row' ? 'flex-col' : 'flex-row'}`}>
-          {/* PDF Panel */}
-          {showPdf && pdfUrl && (
+          {/* Document Panel (PDF or Excel Sheets) */}
+          {showPdf && (
             <div
-              className={`bg-slate-800 relative transition-none ${
+              className={`bg-slate-100 relative transition-none overflow-hidden ${
                 layoutMode === 'split-row'
                   ? 'w-full h-[40%] border-b border-[#E5E2DC]'
                   : 'h-full flex-shrink-0'
               }`}
               style={layoutMode === 'split-col' ? { width: `${pdfWidthPercent}%` } : undefined}
             >
-              <iframe
-                src={`${pdfUrl}#toolbar=0&navpanes=0&view=FitH`}
-                className="h-full w-full"
-                title="PDF Preview"
-              />
-              <div className="absolute top-4 right-4 bg-black/40 text-white text-[10px] px-2 py-1 rounded backdrop-blur-sm pointer-events-none uppercase font-bold tracking-tighter">
-                Dokumen Asli
+              {data.sheet_previews ? (
+                <div className="h-full w-full flex flex-col bg-white overflow-hidden">
+                   <div className="flex bg-slate-200 border-b overflow-x-auto">
+                      {Object.keys(data.sheet_previews).map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => setActiveSheet(s)}
+                          className={`px-4 py-2 text-xs font-bold whitespace-nowrap ${
+                            activeSheet === s ? 'bg-white border-t-2 border-t-[#7A0C0C]' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                   </div>
+                   <div className="flex-1 overflow-auto p-4">
+                      <table className="min-w-full border-collapse border border-slate-300 text-[10px]">
+                        <tbody>
+                          {data.sheet_previews[activeSheet || Object.keys(data.sheet_previews)[0]]?.map((row: string[], ri: number) => (
+                            <tr key={ri}>
+                              {row.map((cell: string, ci: number) => (
+                                <td key={ci} className="border border-slate-300 p-1 whitespace-nowrap min-w-[80px]">
+                                  {cell}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                   </div>
+                </div>
+              ) : pdfUrl ? (
+                <iframe
+                  src={`${pdfUrl}#toolbar=0&navpanes=0&view=FitH`}
+                  className="h-full w-full"
+                  title="PDF Preview"
+                />
+              ) : null}
+              <div className="absolute top-4 right-4 bg-black/40 text-white text-[10px] px-2 py-1 rounded backdrop-blur-sm pointer-events-none uppercase font-bold tracking-tighter z-10">
+                {data.sheet_previews ? (data.filename?.toLowerCase().endsWith('.csv') ? 'Pratinjau CSV' : 'Pratinjau Excel') : 'Dokumen Asli'}
               </div>
             </div>
           )}
 
-          {/* Resizable Divider (Only in split-col mode when PDF is shown) */}
-          {showPdf && pdfUrl && layoutMode === 'split-col' && (
+          {/* Resizable Divider (Only in split-col mode when panel is shown) */}
+          {showPdf && layoutMode === 'split-col' && (
             <div
               className="w-2 bg-[#E5E2DC] hover:bg-[#7A0C0C]/50 cursor-col-resize flex items-center justify-center transition-colors group relative select-none flex-shrink-0"
               onMouseDown={(e) => {
@@ -413,8 +462,8 @@ export function VerifyModal({
                   <thead className="bg-slate-50 text-slate-500 font-bold uppercase tracking-widest sticky top-0 z-20 border-b border-[#E5E2DC]">
                     {tab === 'pekerja' ? (
                       <tr>
-                        <th className="p-3 border-r border-slate-100 w-12 text-center sticky left-0 z-30 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">#</th>
-                        <th className="p-3 border-r border-slate-100 min-w-[230px] sticky left-12 z-30 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">Nama Lengkap</th>
+                        <th className="p-3 border-r border-slate-100 w-12 min-w-[48px] max-w-[48px] text-center sticky left-0 z-30 bg-slate-100 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">#</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[230px] sticky left-[48px] z-30 bg-slate-100 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">Nama Lengkap</th>
                         <th className="p-3 border-r border-slate-100 min-w-[180px]">Tempat Lahir</th>
                         <th className="p-3 border-r border-slate-100 min-w-[120px]">Tgl Lahir</th>
                         <th className="p-3 border-r border-slate-100 w-14 text-center">L/P</th>
@@ -432,8 +481,8 @@ export function VerifyModal({
                       </tr>
                     ) : (
                       <tr>
-                        <th className="p-3 border-r border-slate-100 w-12 text-center sticky left-0 z-30 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">#</th>
-                        <th className="p-3 border-r border-slate-100 min-w-[230px] sticky left-12 z-30 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">Nama Lengkap</th>
+                        <th className="p-3 border-r border-slate-100 w-12 min-w-[48px] max-w-[48px] text-center sticky left-0 z-30 bg-slate-100 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">#</th>
+                        <th className="p-3 border-r border-slate-100 min-w-[230px] sticky left-[48px] z-30 bg-slate-100 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">Nama Lengkap</th>
                         <th className="p-3 border-r border-slate-100 min-w-[180px]">Tempat Lahir</th>
                         <th className="p-3 border-r border-slate-100 min-w-[120px]">Tgl Lahir</th>
                         <th className="p-3 border-r border-slate-100 w-14 text-center">L/P</th>
@@ -455,8 +504,8 @@ export function VerifyModal({
                     {tab === 'pekerja' ? (
                       pekerja.map((row, i) => (
                         <tr key={i} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="p-1 border-r border-slate-100 text-center text-[10px] text-slate-400 font-mono sticky left-0 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">{row.no_urut}</td>
-                          <td className="p-1 border-r border-slate-100 sticky left-12 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] min-w-[230px]">
+                          <td className="p-1 border-r border-slate-100 w-12 min-w-[48px] max-w-[48px] text-center text-[10px] text-slate-400 font-mono sticky left-0 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">{row.no_urut}</td>
+                          <td className="p-1 border-r border-slate-100 sticky left-[48px] z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] min-w-[230px]">
                             <Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('nama', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.nama} onChange={(e) => updatePekerja(i, 'nama', e.target.value)} />
                           </td>
                           <td className="p-1 border-r border-slate-100 min-w-[180px]"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('tempat_lahir', i, 'pekerja') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.tempat_lahir || ''} onChange={(e) => updatePekerja(i, 'tempat_lahir', e.target.value)} /></td>
@@ -493,8 +542,8 @@ export function VerifyModal({
                     ) : (
                       tamu.map((row, i) => (
                         <tr key={i} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="p-1 border-r border-slate-100 text-center text-[10px] text-slate-400 font-mono sticky left-0 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">{row.no_urut}</td>
-                          <td className="p-1 border-r border-slate-100 sticky left-12 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] min-w-[230px]">
+                          <td className="p-1 border-r border-slate-100 w-12 min-w-[48px] max-w-[48px] text-center text-[10px] text-slate-400 font-mono sticky left-0 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">{row.no_urut}</td>
+                          <td className="p-1 border-r border-slate-100 sticky left-[48px] z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] min-w-[230px]">
                             <Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('nama', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.nama} onChange={(e) => updateTamu(i, 'nama', e.target.value)} />
                           </td>
                           <td className="p-1 border-r border-slate-100 min-w-[180px]"><Input className={`h-8 border-transparent focus:border-[#7A0C0C] bg-transparent text-xs ${hasWarning('tempat_lahir', i, 'tamu') ? 'bg-amber-50 border-amber-300' : ''}`} value={row.tempat_lahir || ''} onChange={(e) => updateTamu(i, 'tempat_lahir', e.target.value)} /></td>

@@ -65,8 +65,16 @@ def split_birth_info(raw: str) -> tuple[str, str | None, str | None]:
 
 
 def clean_gender(raw: str) -> str:
-    val = (raw or "").upper()
+    val = (raw or "").strip()
+    val_upper = val.upper()
+    
+    # Handle Mandarin gender: 男 (Male -> L), 女 (Female -> P)
+    if '男' in val or 'MALE' in val_upper or val_upper == 'M':
+        return 'L'
+    if '女' in val or 'FEMALE' in val_upper or val_upper == 'F':
+        return 'P'
+        
     # Handle common misreads for L
-    val = val.replace('1', 'L').replace('I', 'L').replace('|', 'L')
-    val = re.sub(r"[^LP]", "", val)
-    return val[0] if val else ""
+    val_upper = val_upper.replace('1', 'L').replace('I', 'L').replace('|', 'L')
+    val_upper = re.sub(r"[^LP]", "", val_upper)
+    return val_upper[0] if val_upper else ""

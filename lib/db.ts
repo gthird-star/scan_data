@@ -84,56 +84,91 @@ export async function saveVerifiedBatch(input: {
       })
       .select('id')
       .single();
-    if (batchErr || !batch) throw new Error(batchErr?.message || 'Failed to create batch');
+    if (batchErr || !batch) {
+      console.error('SUPABASE INSERT BATCH ERROR:', batchErr);
+      throw new Error(`Gagal membuat batch: ${batchErr?.message || 'Unknown error'}`);
+    }
 
-    const pekerjaRows = input.tka_pekerja.map((r) => ({ ...r, id: undefined, batch_id: batch.id }));
-    const tamuRows = input.tka_tamu_asing.map((r) => ({ ...r, id: undefined, batch_id: batch.id }));
+    const cleanDate = (val: unknown) => {
+      if (!val || typeof val !== 'string') return null;
+      const trimmed = val.trim();
+      if (!trimmed || trimmed === '-' || trimmed.toLowerCase() === 'n/a') return null;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+      const parts = trimmed.split(/[-/]/);
+      if (parts.length === 3 && parts[2].length === 4) {
+        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+      }
+      return trimmed;
+    };
+
+    const cleanGender = (val: unknown) => {
+      if (!val || typeof val !== 'string') return null;
+      const upper = val.trim().toUpperCase();
+      if (['L', 'LAKI-LAKI', 'M', 'MALE'].includes(upper)) return 'L';
+      if (['P', 'PEREMPUAN', 'F', 'FEMALE'].includes(upper)) return 'P';
+      return null;
+    };
+
+    const pekerjaRows = input.tka_pekerja.map((r) => {
+      const { id, ...rest } = r as unknown as Record<string, unknown>;
+      return {
+        ...rest,
+        id: (typeof id === 'string' && id.trim()) ? id.trim() : randomUUID(),
+        batch_id: batch.id,
+        jenis_kelamin: cleanGender(rest.jenis_kelamin),
+        tgl_lahir: cleanDate(rest.tgl_lahir),
+        pp_exp_date: cleanDate(rest.pp_exp_date),
+        kitas_exp_date: cleanDate(rest.kitas_exp_date),
+      };
+    });
+
+    const tamuRows = input.tka_tamu_asing.map((r) => {
+      const { id, ...rest } = r as unknown as Record<string, unknown>;
+      return {
+        ...rest,
+        id: (typeof id === 'string' && id.trim()) ? id.trim() : randomUUID(),
+        batch_id: batch.id,
+        jenis_kelamin: cleanGender(rest.jenis_kelamin),
+        tgl_lahir: cleanDate(rest.tgl_lahir),
+        pp_exp_date: cleanDate(rest.pp_exp_date),
+        tanggal_kedatangan: cleanDate(rest.tanggal_kedatangan),
+        masa_berlaku_visa_itas: cleanDate(rest.masa_berlaku_visa_itas),
+      };
+    });
 
     let insertedPekerja: Array<{ id: string }> = [];
     if (pekerjaRows.length > 0) {
       const { data, error } = await sb.from('tka_pekerja').insert(pekerjaRows).select('*');
-      if (error) throw new Error(error.message);
+      if (error) {
+        console.error('SUPABASE INSERT TKA_PEKERJA ERROR:', error);
+        throw new Error(`Gagal insert tka_pekerja: ${error.message} (Pastikan RLS dan kolom DB sesuai)`);
+      }
       insertedPekerja = data || [];
     }
 
     let insertedTamu: Array<{ id: string }> = [];
     if (tamuRows.length > 0) {
       const { data, error } = await sb.from('tka_tamu_asing').insert(tamuRows).select('*');
-      if (error) throw new Error(error.message);
+      if (error) {
+        console.error('SUPABASE INSERT TKA_TAMU_ASING ERROR:', error);
+        throw new Error(`Gagal insert tka_tamu_asing: ${error.message} (Pastikan RLS dan kolom DB sesuai)`);
+      }
       insertedTamu = data || [];
     }
 
-    const audits = [
-      {
-        action: 'CREATE',
-        table_name: 'batch_import',
-        record_id: batch.id,
-        old_values: null,
-        new_values: {
-          batch_name: input.batchName,
-          filename: input.filename,
-          pekerja_count: insertedPekerja.length,
-          tamu_count: insertedTamu.length,
-        },
+    const auditEntry = {
+      action: 'CREATE',
+      table_name: 'extraction_batches',
+      record_id: batch.id,
+      old_values: null,
+      new_values: {
+        batch_name: input.batchName,
+        filename: input.filename,
+        pekerja_count: insertedPekerja.length,
+        tamu_count: insertedTamu.length,
       },
-      ...insertedPekerja.map((row) => ({
-        action: 'CREATE',
-        table_name: 'tka_pekerja',
-        record_id: row.id,
-        old_values: null,
-        new_values: row,
-      })),
-      ...insertedTamu.map((row) => ({
-        action: 'CREATE',
-        table_name: 'tka_tamu_asing',
-        record_id: row.id,
-        old_values: null,
-        new_values: row,
-      })),
-    ];
-    if (audits.length > 0) {
-      await sb.from('audit_log').insert(audits);
-    }
+    };
+    await sb.from('audit_log').insert(auditEntry);
     return {
       batchId: batch.id,
       pekerjaCount: insertedPekerja.length,
@@ -160,8 +195,18 @@ export async function saveVerifiedBatch(input: {
     is_superseded: false,
   });
 
-  const savedPekerja = input.tka_pekerja.map((r) => ({ ...r, id: randomUUID(), batch_id: batchId }));
-  const savedTamu = input.tka_tamu_asing.map((r) => ({ ...r, id: randomUUID(), batch_id: batchId }));
+  const savedPekerja = input.tka_pekerja.map((r) => ({
+    ...r,
+    id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
+    batch_id: batchId,
+    jenis_kelamin: cleanGenderLocal(r.jenis_kelamin),
+  }));
+  const savedTamu = input.tka_tamu_asing.map((r) => ({
+    ...r,
+    id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
+    batch_id: batchId,
+    jenis_kelamin: cleanGenderLocal(r.jenis_kelamin),
+  }));
   store.tka_pekerja.push(...savedPekerja);
   store.tka_tamu_asing.push(...savedTamu);
 

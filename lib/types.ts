@@ -64,4 +64,5 @@ export interface ExtractionResponse {
   tka_pekerja: TkaPekerja[];
   tka_tamu_asing: TkaTamuAsing[];
   warnings: string[];
+  sheet_previews?: Record<string, string[][]>;
 }

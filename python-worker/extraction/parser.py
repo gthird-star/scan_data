@@ -1,6 +1,7 @@
 import re
 import wordninja
 from extraction.validator import clean_gender, normalize_date, split_birth_info
+from extraction.normalizer import normalize_kewarganegaraan, normalize_jabatan
 
 # Domain keywords for TKA reports to avoid incorrect splitting by wordninja
 TKA_KEYWORDS = [
@@ -25,12 +26,9 @@ def clean_spacing(text: str) -> str:
     t = re.sub(r'([A-Z])([A-Z][a-z])', r'\1 \2', t)
     
     # If text is from pure image OCR (all uppercase without spaces and no digits), use wordninja carefully
-    # Never apply wordninja to text that already has proper spaces or contains digits/symbols
-    if len(t) > 10 and " " not in t and not any(ch.isdigit() for ch in t):
-        # Only split if not containing known Indonesian/English name parts or keywords
+    if len(t) > 10 and " " not in t and not any(ch.isdigit() or ord(ch) > 127 for ch in t):
         parts = wordninja.split(t)
         if len(parts) > 1:
-            # Prevent over-splitting short words (avoid pieces of length 1 or 2 like A, B, AN, IL)
             if all(len(p) >= 3 or p in ['MC', 'JR', 'ST', 'AV'] for p in parts):
                 if t.isupper():
                     t = " ".join(p.upper() for p in parts)
@@ -47,15 +45,21 @@ def clean_spacing(text: str) -> str:
 
 def _is_header_row(row: list[str]) -> bool:
     joined = " ".join(row).upper()
-    # Be more flexible with header detection
-    return "NAMA" in joined and ("WARGA" in joined or "TEMPAT" in joined or "L/P" in joined or "LIP" in joined)
+    # Support ID, EN, Mandarin headers
+    return any(k in joined for k in ["NAMA", "NAME", "姓名"]) and \
+           any(k in joined for k in ["WARGA", "TEMPAT", "L/P", "LIP", "GENDER", "NATIONALITY", "BIRTH", "出生", "国籍", "性别"])
 
 
 def _detect_table_type(header_row: list[str]) -> str | None:
     joined = " ".join(header_row).upper()
-    if any(k in joined for k in ["KITAS", "NPTKA", "JABATAN"]):
+    # Check for organic/work keywords first
+    if any(k in joined for k in ["KITAS", "ITAS", "NPTKA", "JABATAN", "POSITION", "RPTKA", "职位"]):
+        # But if it specifically says VISITOR or GUEST in header, it's a tamu sheet
+        if any(k in joined for k in ["VISITOR", "GUEST", "TAMU", "BUSINESS VISA"]):
+            return "tka_tamu_asing"
         return "tka_pekerja"
-    if any(k in joined for k in ["STAY PERMIT", "TIPE VISA", "TUJUAN"]):
+        
+    if any(k in joined for k in ["STAY PERMIT", "TIPE VISA", "TUJUAN", "VISITOR", "GUEST", "VISA TYPE", "签证"]):
         return "tka_tamu_asing"
     return None
 
@@ -88,31 +92,49 @@ def parse_tables(pages_tables: list[list[list[str]]]) -> dict:
             warnings.append(f"Halaman {page_idx}: header tabel tidak dikenali")
             continue
 
+        # Column mapping for OCR grid (standardized positions often match, but we can be dynamic if needed)
+        # For OCR we usually rely on fixed column order or keyword search in header_row
+        h_row = [c.upper() for c in rows[header_idx]]
+        
+        def find_col(keywords, fallback):
+            for i, c in enumerate(h_row):
+                if any(k in c for k in keywords): return i
+            return fallback
+
+        # Dynamic mapping for OCR
+        idx_nama = find_col(["NAMA", "NAME", "姓名"], 1)
+        idx_birth = find_col(["TEMPAT", "LAHIR", "BIRTH", "出生"], 2)
+        idx_gender = find_col(["L/P", "GENDER", "SEX", "性别"], 3)
+        idx_alamat = find_col(["ALAMAT", "ADDRESS"], 4)
+        idx_warga = find_col(["WARGA", "NEGARA", "NATIONALITY", "国籍"], 5)
+        idx_pp = find_col(["PASPOR", "PASSPORT", "护照"], 6)
+        
+        # pp_exp often contains 'EXP' or 'MASA'
+        idx_pp_exp = 7
+        for i, c in enumerate(h_row):
+            if ("PASPOR" in c or "PASSPORT" in c or "护照" in c) and any(k in c for k in ["EXP", "MASA", "BERLAKU", "VALIDITY"]):
+                idx_pp_exp = i
+                break
+
         for row_idx, row in enumerate(rows[header_idx + 1 :], start=1):
-            # Check if row has enough columns (at least 13-14)
-            # If columns are missing, we try to process anyway but log a warning
-            if len(row) < 13:
-                # If it's a small row it might just be noise
-                if any(len(c) > 3 for c in row):
-                    warnings.append(f"Halaman {page_idx} baris {row_idx}: kolom kurang ({len(row)})")
+            if len(row) < 10:
                 continue
 
-            # Ensure row has at least 14 elements for indexing safety
-            row_extended = row + [""] * (14 - len(row))
+            row_extended = row + [""] * (max(14, len(row)) - len(row))
 
             no_str = "".join(ch for ch in row_extended[0] if ch.isdigit())
             no_urut = int(no_str) if no_str else row_idx
             
-            # Use safe indexing and cleaning
-            nama = clean_spacing(row_extended[1])
-            tempat_lahir, tgl_lahir, err_birth = split_birth_info(row_extended[2])
+            nama = clean_spacing(row_extended[idx_nama])
+            # Skip if name is too short or just numbers
+            if not nama or (not any(ch.isalpha() or ord(ch) > 127 for ch in nama)):
+                continue
+
+            tempat_lahir, tgl_lahir, err_birth = split_birth_info(row_extended[idx_birth])
+            gender = clean_gender(row_extended[idx_gender])
             
-            # Fix L/P: sometimes it's merged with previous or next column or misdetected
-            # We try to find it in the row_extended[3] or nearby
-            gender = clean_gender(row_extended[3])
-            
-            pp_no = clean_spacing(row_extended[6])
-            pp_exp_date, err_pp = normalize_date(row_extended[7])
+            pp_no = clean_spacing(row_extended[idx_pp])
+            pp_exp_date, err_pp = normalize_date(row_extended[idx_pp_exp])
             
             if err_birth:
                 warnings.append(f"{table_type} no {no_urut}: {err_birth}")
@@ -123,32 +145,47 @@ def parse_tables(pages_tables: list[list[list[str]]]) -> dict:
                 "no_urut": no_urut,
                 "nama": nama,
                 "tempat_lahir": clean_spacing(tempat_lahir),
-                "tgl_lahir": tgl_lahir or row_extended[2],
+                "tgl_lahir": tgl_lahir or row_extended[idx_birth],
                 "jenis_kelamin": gender,
-                "alamat_domisili": clean_spacing(row_extended[4]),
-                "warga_negara": clean_spacing(row_extended[5]),
+                "alamat_domisili": clean_spacing(row_extended[idx_alamat]),
+                "warga_negara": normalize_kewarganegaraan(clean_spacing(row_extended[idx_warga])),
                 "pp_no": pp_no,
-                "pp_exp_date": pp_exp_date or row_extended[7],
+                "pp_exp_date": pp_exp_date or row_extended[idx_pp_exp],
             }
 
             if table_type == "tka_pekerja":
-                kitas_exp_date, err_kitas = normalize_date(row_extended[12])
+                idx_jabatan = find_col(["JABATAN", "POSITION", "职位"], 10)
+                idx_kitas = find_col(["KITAS", "ITAS", "STAY PERMIT"], 11)
+                idx_kitas_exp = 12
+                for i, c in enumerate(h_row):
+                    if ("KITAS" in c or "ITAS" in c or "STAY" in c) and any(k in c for k in ["EXP", "MASA", "BERLAKU", "VALIDITY"]):
+                        idx_kitas_exp = i
+                        break
+                
+                kitas_exp_date, err_kitas = normalize_date(row_extended[idx_kitas_exp])
                 if err_kitas:
                     warnings.append(f"tka_pekerja no {no_urut} kitas_exp: {err_kitas}")
                 base.update(
                     {
                         "notifikasi_exp_imta": clean_spacing(row_extended[8]),
                         "no_notifikasi_nptka": clean_spacing(row_extended[9]),
-                        "jabatan": clean_spacing(row_extended[10]),
-                        "kitas_no": clean_spacing(row_extended[11]),
-                        "kitas_exp_date": kitas_exp_date or row_extended[12],
+                        "jabatan": normalize_jabatan(clean_spacing(row_extended[idx_jabatan])),
+                        "kitas_no": clean_spacing(row_extended[idx_kitas]),
+                        "kitas_exp_date": kitas_exp_date or row_extended[idx_kitas_exp],
                         "kantor_imigrasi": clean_spacing(row_extended[13]),
                     }
                 )
                 tka_pekerja.append(base)
             else:
+                idx_tujuan = find_col(["TUJUAN", "PURPOSE", "VISIT"], 12)
+                idx_visa_exp = 11
+                for i, c in enumerate(h_row):
+                    if ("VISA" in c or "STAY" in c) and any(k in c for k in ["EXP", "MASA", "BERLAKU", "VALIDITY"]):
+                        idx_visa_exp = i
+                        break
+
                 tgl_datang, err_datang = normalize_date(row_extended[10])
-                visa_exp, err_visa = normalize_date(row_extended[11])
+                visa_exp, err_visa = normalize_date(row_extended[idx_visa_exp])
                 if err_datang:
                     warnings.append(f"tka_tamu_asing no {no_urut} kedatangan: {err_datang}")
                 if err_visa:
@@ -158,8 +195,8 @@ def parse_tables(pages_tables: list[list[list[str]]]) -> dict:
                         "tipe_visa": clean_spacing(row_extended[8]),
                         "stay_permit_number": clean_spacing(row_extended[9]),
                         "tanggal_kedatangan": tgl_datang or row_extended[10],
-                        "masa_berlaku_visa_itas": visa_exp or row_extended[11],
-                        "tujuan_kedatangan": clean_spacing(row_extended[12]),
+                        "masa_berlaku_visa_itas": visa_exp or row_extended[idx_visa_exp],
+                        "tujuan_kedatangan": normalize_jabatan(clean_spacing(row_extended[idx_tujuan])),
                         "kantor_imigrasi": clean_spacing(row_extended[13]),
                     }
                 )

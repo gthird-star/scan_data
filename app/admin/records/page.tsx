@@ -89,12 +89,18 @@ function RecordsContent() {
 
   async function handleDeleteBatch(targetBatchId: string, batchNameStr: string) {
     if (!confirm(`Hapus seluruh batch "${batchNameStr}" beserta seluruh record TKA di dalamnya?`)) return;
-    const res = await fetch(`/api/records/batch/${targetBatchId}`, { method: 'DELETE' });
-    if (res.ok) {
-      if (batchId === targetBatchId) setBatchId('');
-      loadData();
-    } else {
-      alert('Gagal menghapus batch');
+    try {
+      const res = await fetch(`/api/records/batch/${targetBatchId}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (res.ok) {
+        if (batchId === targetBatchId) setBatchId('');
+        router.refresh();
+        await loadData();
+      } else {
+        alert(`Gagal menghapus batch:\n${json.error || 'Terjadi kesalahan server'}`);
+      }
+    } catch (e) {
+      alert(`Terjadi kesalahan koneksi saat menghapus batch.`);
     }
   }
 
