@@ -157,6 +157,7 @@ export function VerifyModal({
       if (!res.ok) throw new Error(json.error || 'Gagal menyimpan data');
       onSaved({ pekerjaCount: json.pekerjaCount, tamuCount: json.tamuCount }, json.batchId);
       router.refresh();
+      onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal menyimpan data');
     } finally {
@@ -298,6 +299,16 @@ export function VerifyModal({
             </div>
           </div>
         </div>
+
+        {error && (
+          <div className="mx-8 mt-2 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-3 shrink-0">
+            <AlertTriangle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <span className="font-bold block mb-0.5">Gagal Menyimpan Batch ke Database:</span>
+              <span className="font-mono">{error}</span>
+            </div>
+          </div>
+        )}
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-3 border-t border-[#E5E2DC] px-8 py-5 bg-white z-50 shrink-0">

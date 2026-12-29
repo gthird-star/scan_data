@@ -66,29 +66,35 @@ export async function saveVerifiedBatch(input: {
       .from('extraction_batches')
       .insert({ batch_name: input.batchName, status: 'completed', pdf_file_path: input.filename, completed_at: now, is_superseded: false })
       .select('id').single();
-    if (batchErr || !batch) throw new Error(`Gagal membuat batch: ${batchErr?.message}`);
+    if (batchErr || !batch) throw new Error(`Gagal membuat batch: ${batchErr?.message} (code: ${batchErr?.code})`);
 
-    const pekerjaRows = input.tka_pekerja.map((r) => ({
-      ...r,
-      id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
-      batch_id: batch.id
-    }));
-    const tamuRows = input.tka_tamu_asing.map((r) => ({
-      ...r,
-      id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
-      batch_id: batch.id
-    }));
+    try {
+      const pekerjaRows = input.tka_pekerja.map((r) => ({
+        ...r,
+        id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
+        batch_id: batch.id
+      }));
+      const tamuRows = input.tka_tamu_asing.map((r) => ({
+        ...r,
+        id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
+        batch_id: batch.id
+      }));
 
-    if (pekerjaRows.length > 0) {
-      const { error } = await sb.from('tka_pekerja').insert(pekerjaRows);
-      if (error) throw new Error(`Gagal insert tka_pekerja: ${error.message}`);
+      if (pekerjaRows.length > 0) {
+        const { error } = await sb.from('tka_pekerja').insert(pekerjaRows);
+        if (error) throw new Error(`Gagal insert tka_pekerja: ${error.message} (code: ${error.code})`);
+      }
+      if (tamuRows.length > 0) {
+        const { error } = await sb.from('tka_tamu_asing').insert(tamuRows);
+        if (error) throw new Error(`Gagal insert tka_tamu_asing: ${error.message} (code: ${error.code})`);
+      }
+    } catch (detailErr) {
+      // Rollback: delete orphaned batch if detail insert fails
+      await sb.from('extraction_batches').delete().eq('id', batch.id);
+      throw detailErr;
     }
-    if (tamuRows.length > 0) {
-      const { error } = await sb.from('tka_tamu_asing').insert(tamuRows);
-      if (error) throw new Error(`Gagal insert tka_tamu_asing: ${error.message}`);
-    }
 
-    return { batchId: batch.id, pekerjaCount: pekerjaRows.length, tamuCount: tamuRows.length };
+    return { batchId: batch.id, pekerjaCount: input.tka_pekerja.length, tamuCount: input.tka_tamu_asing.length };
   }
 
   const store = await readLocalStore();
