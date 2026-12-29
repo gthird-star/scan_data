@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Scan & PDF Processing Architecture",
+    "output": "scan-arch.html",
+    "quality_profile": "showcase"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "user",
+      "label": "User",
+      "type": "external",
+      "sublabel": "Browser"
+    },
+    {
+      "id": "nextjs",
+      "label": "Next.js App",
+      "type": "backend",
+      "sublabel": "API & Pages"
+    },
+    {
+      "id": "pdf",
+      "label": "PDF Extractor",
+      "type": "backend",
+      "sublabel": "TKA PTFI Parser"
+    },
+    {
+      "id": "crop",
+      "label": "Image Processor",
+      "type": "backend",
+      "sublabel": "Cropping & Debug"
+    },
+    {
+      "id": "storage",
+      "label": "File System",
+      "type": "database",
+      "sublabel": "PDFs & PNGs"
+    }
+  ],
+  "connections": [
+    {
+      "from": "user",
+      "to": "nextjs",
+      "label": "HTTP"
+    },
+    {
+      "from": "nextjs",
+      "to": "pdf",
+      "label": "Parse Report"
+    },
+    {
+      "from": "nextjs",
+      "to": "crop",
+      "label": "Process Images"
+    },
+    {
+      "from": "pdf",
+      "to": "storage",
+      "label": "Read PDF"
+    },
+    {
+      "from": "crop",
+      "to": "storage",
+      "label": "Save Crops"
+    }
+  ]
+}

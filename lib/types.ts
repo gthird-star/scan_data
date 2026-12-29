@@ -3,19 +3,14 @@ export interface TkaPekerja {
   batch_id?: string;
   no_urut: number;
   nama: string;
-  tempat_lahir?: string | null;
-  tgl_lahir?: string | null;
-  jenis_kelamin?: string | null;
-  alamat_domisili?: string | null;
   warga_negara?: string | null;
-  pp_no: string;
-  pp_exp_date?: string | null;
-  notifikasi_exp_imta?: string | null;
-  no_notifikasi_nptka?: string | null;
   jabatan?: string | null;
+  no_notifikasi_nptka?: string | null;
+  pp_no: string;
+  kode_visa?: string | null;
   kitas_no?: string | null;
   kitas_exp_date?: string | null;
-  kantor_imigrasi?: string | null;
+  keterangan?: string | null;
 }
 
 export interface TkaTamuAsing {
@@ -23,19 +18,20 @@ export interface TkaTamuAsing {
   batch_id?: string;
   no_urut: number;
   nama: string;
-  tempat_lahir?: string | null;
-  tgl_lahir?: string | null;
-  jenis_kelamin?: string | null;
-  alamat_domisili?: string | null;
   warga_negara?: string | null;
+  jabatan?: string | null;
+  no_notifikasi_nptka?: string | null;
   pp_no: string;
-  pp_exp_date?: string | null;
-  tipe_visa?: string | null;
-  stay_permit_number?: string | null;
-  tanggal_kedatangan?: string | null;
-  masa_berlaku_visa_itas?: string | null;
-  tujuan_kedatangan?: string | null;
-  kantor_imigrasi?: string | null;
+  kode_visa?: string | null;
+  kitas_no?: string | null;
+  kitas_exp_date?: string | null;
+  keterangan?: string | null;
+}
+
+export interface Company {
+  id: string;
+  nama: string;
+  created_at?: string;
 }
 
 export interface ExtractionBatch {

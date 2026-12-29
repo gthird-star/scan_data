@@ -1,0 +1,62 @@
+{
+  "meta": {
+    "title": "Scan and PDF Processing Architecture",
+    "description": "Next.js architecture for automated report extraction and cropping.",
+    "quality_profile": "showcase"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "nextjs_app",
+      "label": "Next.js App and API",
+      "kind": "service",
+      "description": "Core web application and API routes",
+      "tag": "core"
+    },
+    {
+      "id": "pdf_module",
+      "label": "PDF Processing",
+      "kind": "service",
+      "description": "Extracts text and tables from reports",
+      "tag": "processing"
+    },
+    {
+      "id": "crop_module",
+      "label": "Image and Crop Processor",
+      "kind": "service",
+      "description": "Handles image cropping and visual debugging",
+      "tag": "processing"
+    },
+    {
+      "id": "file_storage",
+      "label": "Local File System",
+      "kind": "database",
+      "description": "Stores input PDFs and debug PNGs",
+      "tag": "storage"
+    }
+  ],
+  "relationships": [
+    {
+      "from": "nextjs_app",
+      "to": "pdf_module",
+      "label": "Invokes report parsing"
+    },
+    {
+      "from": "nextjs_app",
+      "to": "crop_module",
+      "label": "Triggers image operations"
+    },
+    {
+      "from": "pdf_module",
+      "to": "file_storage",
+      "label": "Reads PDF reports"
+    },
+    {
+      "from": "crop_module",
+      "to": "file_storage",
+      "label": "Saves debug PNGs"
+    }
+  ]
+}

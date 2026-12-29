@@ -1,0 +1,97 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Scan & PDF Extraction Workflow",
+    "output": "scan-workflow.html",
+    "quality_profile": "showcase"
+  },
+  "lanes": [
+    {
+      "id": "ui",
+      "label": "User / Interface"
+    },
+    {
+      "id": "backend",
+      "label": "Next.js API & Services"
+    },
+    {
+      "id": "storage",
+      "label": "File System & Storage"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "upload",
+      "label": "Upload PDF / Start",
+      "lane": "ui",
+      "col": 0,
+      "type": "external",
+      "width": 140
+    },
+    {
+      "id": "api_route",
+      "label": "API Handler",
+      "lane": "backend",
+      "col": 1,
+      "type": "backend",
+      "width": 140
+    },
+    {
+      "id": "pdf_extract",
+      "label": "Extract PDF Text",
+      "lane": "backend",
+      "col": 2,
+      "type": "backend",
+      "width": 140
+    },
+    {
+      "id": "crop_img",
+      "label": "Crop & Scan Images",
+      "lane": "backend",
+      "col": 3,
+      "type": "backend",
+      "width": 140
+    },
+    {
+      "id": "save_files",
+      "label": "Save Results",
+      "lane": "storage",
+      "col": 4,
+      "type": "database",
+      "width": 140
+    }
+  ],
+  "edges": [
+    {
+      "from": "upload",
+      "id": "e1",
+      "to": "api_route"
+    },
+    {
+      "from": "api_route",
+      "id": "e2",
+      "to": "pdf_extract",
+      "label": "parse"
+    },
+    {
+      "from": "pdf_extract",
+      "id": "e3",
+      "to": "crop_img",
+      "label": "table/image"
+    },
+    {
+      "from": "crop_img",
+      "id": "e4",
+      "to": "save_files",
+      "label": "store PNG/JSON"
+    }
+  ],
+  "mainPath": [
+    "upload",
+    "api_route",
+    "pdf_extract",
+    "crop_img",
+    "save_files"
+  ]
+}

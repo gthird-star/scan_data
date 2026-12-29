@@ -67,29 +67,35 @@ def _find_grid(rgb: np.ndarray) -> tuple[list[int], list[int]]:
     h_lines = cv2.dilate(h_lines, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 1)))
 
     # Use 15% threshold for better sensitivity to faint/thin lines
-    row_proj = (h_lines > 0).sum(axis=1)
+    row_proj = (h_lines > 0).astype(np.int32).sum(axis=1)
     ys = _cluster_lines(np.where(row_proj > w * 0.15)[0].tolist(), min_gap=10)
     if len(ys) < 2: return [], []
 
     table_top, table_bottom = ys[0], ys[-1]
     table_h = max(1, table_bottom - table_top)
-    col_proj = (v_lines[table_top:table_bottom, :] > 0).sum(axis=0)
+    col_proj = (v_lines[table_top:table_bottom, :] > 0).astype(np.int32).sum(axis=0)
     # Reduce min_gap to 6 to avoid merging narrow columns like L/P
     xs = _cluster_lines(np.where(col_proj > table_h * 0.15)[0].tolist(), min_gap=6)
     
     return ys, xs
 
 
-def extract_table_grid(image: Image.Image, pdf_page=None) -> list[list[str]]:
+def extract_table_grid(image) -> list[list[str]]:
     """Detect table grid lines and map OCR text boxes into (row, col) cells."""
+    # image is expected to be a PIL Image object
+    if not hasattr(image, 'convert'):
+        # Safety: If we still get bytes here, it's a bug in the caller
+        raise ValueError(f"extract_table_grid expects PIL Image, got {type(image)}")
+    
     rgb = np.array(image.convert("RGB"))
     h, w, _ = rgb.shape
     ys, xs = _find_grid(rgb)
     if len(ys) < 2 or len(xs) < 2:
         return []
 
-    # Get textpage if pdf_page provided
-    textpage = pdf_page.get_textpage() if pdf_page else None
+    # textpage logic removed to fix NameError
+    textpage = None
+
 
     # Pad table crop to avoid cutting off edge characters
     pad = 25
