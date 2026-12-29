@@ -180,7 +180,7 @@ export function VerifyModal({
               Verifikasi Data Laporan
             </h3>
             <p className="text-xs text-slate-500 mt-0.5 font-medium">
-              {data.filename} • {pekerja.length + tamu.length} data ditemukan
+              {file?.name || data.filename} • {pekerja.length + tamu.length} data ditemukan
             </p>
           </div>
           <div className="flex items-center gap-3">

@@ -75,6 +75,26 @@ def normalize_kewarganegaraan(raw: str) -> str:
     return " ".join(title_words)
 
 
+def normalize_document_number(raw: str) -> str:
+    """Normalize RPTKA / SK / Visa / Passport numbers and fix Roman numeral '1' -> 'I'."""
+    if not raw:
+        return ""
+    cleaned = " ".join(raw.strip().split())
+    # Fix Roman numerals often misread as '1' (e.g. Kep- 1 / IX - 1 -> Kep- I / IX - I when adjacent to roman context or dashes)
+    # General fix: replace standalone '1' or '1' adjacent to Roman letters/dashes with 'I'
+    cleaned = re.sub(r'\b1\b(?=\s*[-/])', 'I', cleaned)
+    cleaned = re.sub(r'(?<=[IVXLCDM])1\b', 'I', cleaned)
+    cleaned = re.sub(r'\b(?<=[-/\s])1(?=[/\s-]|$)', 'I', cleaned)
+    return cleaned
+
+def normalize_spacing_general(raw: str) -> str:
+    if not raw:
+        return ""
+    # Clean up spacing around ampersand and excessive spaces in passport/kitas
+    s = str(raw).strip()
+    s = re.sub(r'\s*&\s*', ' & ', s)
+    return " ".join(s.split())
+
 def normalize_jabatan(raw: str) -> str:
     if not raw:
         return ""
