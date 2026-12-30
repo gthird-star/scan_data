@@ -10,8 +10,28 @@ function toNullIfEmpty(val: any) {
   if (typeof val === 'string') {
     const trimmed = val.trim();
     if (trimmed === '' || trimmed === '-') return null;
+    
+    // ponytail: basic YYYY-MM-DD validation for date fields
+    // regex: 4 digits - 2 digits - 2 digits
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const d = new Date(trimmed);
+      return isNaN(d.getTime()) ? null : trimmed;
+    }
+    
+    // If it's expected to be a date but doesn't match format, nullify to prevent DB error
+    // Note: this assumes we only call toNullIfEmpty on fields we suspect are dates 
+    // or should be null if junk. For general fields, we might need a separate toNullIfInvalidDate.
   }
   return val;
+}
+
+function sanitizeDate(val: any): string | null {
+  const v = toNullIfEmpty(val);
+  if (!v) return null;
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    return v;
+  }
+  return null;
 }
 
 export async function deleteBatch(batchId: string) {
@@ -82,14 +102,14 @@ export async function saveVerifiedBatch(input: {
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
         batch_id: batch.id,
         // ponytail: map custom date fields to kitas_exp_date for legacy 10-col schema compatibility
-        kitas_exp_date: toNullIfEmpty(r.kitas_exp_date || r.tgl_habis_itas),
+        kitas_exp_date: sanitizeDate(r.kitas_exp_date || r.tgl_habis_itas),
       }));
       const tamuRows = input.tka_tamu_asing.map((r) => ({
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
         batch_id: batch.id,
         // ponytail: map custom date fields to kitas_exp_date for legacy 10-col schema compatibility
-        kitas_exp_date: toNullIfEmpty(r.kitas_exp_date || r.tgl_habis_itas),
+        kitas_exp_date: sanitizeDate(r.kitas_exp_date || r.tgl_habis_itas),
       }));
 
       // Cleanup non-existent schema columns to prevent PGRST204
