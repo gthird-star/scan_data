@@ -81,28 +81,32 @@ export async function saveVerifiedBatch(input: {
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
         batch_id: batch.id,
-        tgl_lahir: toNullIfEmpty(r.tgl_lahir),
-        tgl_terbit_pp: toNullIfEmpty(r.tgl_terbit_pp),
-        tgl_habis_pp: toNullIfEmpty(r.tgl_habis_pp),
-        tgl_habis_rptka: toNullIfEmpty(r.tgl_habis_rptka),
-        tgl_habis_itas: toNullIfEmpty(r.tgl_habis_itas),
+        // ponytail: map custom date fields to kitas_exp_date for legacy 10-col schema compatibility
+        kitas_exp_date: toNullIfEmpty(r.kitas_exp_date || r.tgl_habis_itas),
       }));
       const tamuRows = input.tka_tamu_asing.map((r) => ({
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
         batch_id: batch.id,
-        tgl_lahir: toNullIfEmpty(r.tgl_lahir),
-        tgl_terbit_pp: toNullIfEmpty(r.tgl_terbit_pp),
-        tgl_habis_pp: toNullIfEmpty(r.tgl_habis_pp),
-        tgl_habis_itas: toNullIfEmpty(r.tgl_habis_itas),
+        // ponytail: map custom date fields to kitas_exp_date for legacy 10-col schema compatibility
+        kitas_exp_date: toNullIfEmpty(r.kitas_exp_date || r.tgl_habis_itas),
       }));
 
-      if (pekerjaRows.length > 0) {
-        const { error } = await sb.from('tka_pekerja').insert(pekerjaRows);
+      // Cleanup non-existent schema columns to prevent PGRST204
+      const stripNonSchema = (row: any) => {
+        const { tgl_lahir, tgl_terbit_pp, tgl_habis_pp, tgl_habis_rptka, tgl_habis_itas, ...rest } = row;
+        return rest;
+      };
+
+      const finalPekerja = pekerjaRows.map(stripNonSchema);
+      const finalTamu = tamuRows.map(stripNonSchema);
+
+      if (finalPekerja.length > 0) {
+        const { error } = await sb.from('tka_pekerja').insert(finalPekerja);
         if (error) throw new Error(`Gagal insert tka_pekerja: ${error.message} (code: ${error.code})`);
       }
-      if (tamuRows.length > 0) {
-        const { error } = await sb.from('tka_tamu_asing').insert(tamuRows);
+      if (finalTamu.length > 0) {
+        const { error } = await sb.from('tka_tamu_asing').insert(finalTamu);
         if (error) throw new Error(`Gagal insert tka_tamu_asing: ${error.message} (code: ${error.code})`);
       }
     } catch (detailErr) {
@@ -163,11 +167,9 @@ export async function updateRecord(table: 'tka_pekerja' | 'tka_tamu_asing', id: 
   const cleanPatch = { ...patch };
   delete cleanPatch.id; delete cleanPatch.batch_id; delete cleanPatch.created_at; delete cleanPatch.updated_at;
 
-  // Convert date fields if they exist in patch
-  const dateFields = ['tgl_lahir', 'tgl_terbit_pp', 'tgl_habis_pp', 'tgl_habis_rptka', 'tgl_habis_itas'];
-  dateFields.forEach(f => {
-    if (f in cleanPatch) cleanPatch[f] = toNullIfEmpty(cleanPatch[f]);
-  });
+  // Cleanup non-existent schema columns to prevent PGRST204
+  const forbidden = ['tgl_lahir', 'tgl_terbit_pp', 'tgl_habis_pp', 'tgl_habis_rptka', 'tgl_habis_itas'];
+  forbidden.forEach(f => delete cleanPatch[f]);
 
   if (isSupabaseConfigured()) {
     const sb = createServerSupabase();
