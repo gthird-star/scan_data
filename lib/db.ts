@@ -83,7 +83,7 @@ export async function saveVerifiedBatch(input: {
   filename: string;
   tka_pekerja: TkaPekerja[];
   tka_tamu_asing: TkaTamuAsing[];
-}): Promise<{ batchId: string; pekerjaCount: number; tamuCount: number }> {
+}): Promise<{ batchId: string; pekerjaCount: number; tamuCount: number; duplicatesCount?: number }> {
   const now = new Date().toISOString();
 
   // ponytail: filter out footer notes/merged cells that are not real employee rows
@@ -96,20 +96,31 @@ export async function saveVerifiedBatch(input: {
   const filteredPekerja = input.tka_pekerja.filter(isNotNote);
   const filteredTamu = input.tka_tamu_asing.filter(isNotNote);
 
-  // ponytail: deduplicate by pp_no within the batch to prevent 23505 unique constraint violation
-  const deduplicateRows = <T extends { pp_no?: string | null }>(rows: T[]): T[] => {
-    const seen = new Set<string>();
-    return rows.filter(r => {
-      const pp = (r.pp_no || '').trim().toLowerCase();
-      if (!pp) return true; // keep empty pp_no if any
-      if (seen.has(pp)) return false;
-      seen.add(pp);
-      return true;
-    });
+  // ponytail: deduplicate payload array precisely to prevent PostgreSQL 21000 error on upsert
+  const deduplicatePayload = <T extends { pp_no?: string | null }>(rows: T[]): { rows: T[]; duplicatesCount: number } => {
+    const map = new Map<string, T>();
+    let duplicatesCount = 0;
+    for (const r of rows) {
+      const pp = (r.pp_no || '').trim().toUpperCase();
+      if (!pp) {
+        // If pp_no is empty, keep all (or deduplicate by name/index if needed, but usually empty pp_no rows are distinct or handled)
+        // Let's use a unique fallback key for empty pp_no so they aren't lost
+        map.set(`EMPTY::${Math.random()}`, r);
+        continue;
+      }
+      if (map.has(pp)) {
+        duplicatesCount++;
+      } else {
+        map.set(pp, r);
+      }
+    }
+    return { rows: Array.from(map.values()), duplicatesCount };
   };
 
-  const uniquePekerja = deduplicateRows(filteredPekerja);
-  const uniqueTamu = deduplicateRows(filteredTamu);
+  const pekerjaDedup = deduplicatePayload(filteredPekerja);
+  const tamuDedup = deduplicatePayload(filteredTamu);
+
+  const totalDuplicates = pekerjaDedup.duplicatesCount + tamuDedup.duplicatesCount;
 
   if (isSupabaseConfigured()) {
     const sb = createServerSupabase();
@@ -122,14 +133,14 @@ export async function saveVerifiedBatch(input: {
     if (batchErr || !batch) throw new Error(`Gagal membuat batch: ${batchErr?.message} (code: ${batchErr?.code})`);
 
     try {
-      const pekerjaRows = uniquePekerja.map((r) => ({
+      const pekerjaRows = pekerjaDedup.rows.map((r) => ({
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
         batch_id: batch.id,
         // ponytail: map custom date fields to kitas_exp_date for legacy 10-col schema compatibility
         kitas_exp_date: sanitizeDate(r.kitas_exp_date || r.tgl_habis_itas),
       }));
-      const tamuRows = uniqueTamu.map((r) => ({
+      const tamuRows = tamuDedup.rows.map((r) => ({
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
         batch_id: batch.id,
@@ -160,20 +171,31 @@ export async function saveVerifiedBatch(input: {
       throw detailErr;
     }
 
-    return { batchId: batch.id, pekerjaCount: uniquePekerja.length, tamuCount: uniqueTamu.length };
+    return { 
+      batchId: batch.id, 
+      pekerjaCount: pekerjaDedup.rows.length, 
+      tamuCount: tamuDedup.rows.length,
+      // ponytail: return duplicate info if needed by UI
+      duplicatesCount: totalDuplicates
+    };
   }
 
   const store = await readLocalStore();
   const batchId = randomUUID();
   store.batches.unshift({ id: batchId, batch_name: input.batchName, status: 'completed', pdf_file_path: input.filename, created_at: now, completed_at: now, is_superseded: false });
 
-  const savedPekerja = uniquePekerja.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
-  const savedTamu = uniqueTamu.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
+  const savedPekerja = pekerjaDedup.rows.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
+  const savedTamu = tamuDedup.rows.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
   store.tka_pekerja.push(...savedPekerja);
   store.tka_tamu_asing.push(...savedTamu);
 
   await writeLocalStore(store);
-  return { batchId, pekerjaCount: savedPekerja.length, tamuCount: savedTamu.length };
+  return { 
+    batchId, 
+    pekerjaCount: savedPekerja.length, 
+    tamuCount: savedTamu.length,
+    duplicatesCount: totalDuplicates
+  };
 }
 
 export async function listRecords(params?: { batchId?: string; q?: string }) {
