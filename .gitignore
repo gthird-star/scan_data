@@ -12,3 +12,11 @@ __pycache__/
 temp/
 tmp/
 *.log
+
+# Debug and Archify
+.archify/
+*_debug.png
+letter_l.png
+lp_cell.png
+lp_col.png
+real_lp_row1.png
