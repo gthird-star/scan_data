@@ -96,27 +96,31 @@ export async function saveVerifiedBatch(input: {
   const filteredPekerja = input.tka_pekerja.filter(isNotNote);
   const filteredTamu = input.tka_tamu_asing.filter(isNotNote);
 
-  // ponytail: deduplicate payload array precisely and filter header leftovers to prevent PostgreSQL 21000 error on upsert
+  // ponytail: deduplicate payload array precisely without dropping valid rows that have missing or short pp_no
   const deduplicatePayload = <T extends { pp_no?: string | null; nama?: string | null }>(rows: T[]): { rows: T[]; duplicatesCount: number } => {
     const map = new Map<string, T>();
     let duplicatesCount = 0;
-    const invalidPpNo = new Set(['no', 'no.', 'pp_no', 'nomor', 'passport', 'paspor', 'warga negara', 'jabatan', 'nama']);
+    const headerWords = new Set(['no', 'no.', 'pp_no', 'nomor', 'passport', 'paspor', 'warga negara', 'jabatan', 'nama', 'keterangan']);
 
+    let emptyIndex = 0;
     for (const r of rows) {
+      const namaVal = (r.nama || '').trim();
+      const namaLower = namaVal.toLowerCase();
       const ppRaw = (r.pp_no || '').trim();
       const ppLower = ppRaw.toLowerCase();
-      const namaLower = (r.nama || '').trim().toLowerCase();
 
-      // Skip invalid header values leaking as pp_no
-      if (!ppRaw || invalidPpNo.has(ppLower) || ppRaw.length < 3 || invalidPpNo.has(namaLower)) {
+      // Skip actual header rows leaking in
+      if (headerWords.has(namaLower) || (ppRaw && headerWords.has(ppLower))) {
         duplicatesCount++;
         continue;
       }
 
-      const key = ppLower;
+      // If pp_no is missing or invalid header word, still keep the row using a unique fallback key so 0 Organik doesn't happen
+      const key = ppRaw && !headerWords.has(ppLower) ? ppLower : `MISSING_PP_${emptyIndex++}`;
+
       if (map.has(key)) {
         duplicatesCount++;
-        console.log(`[DB Deduplicate] Duplicate pp_no found within batch payload: "${ppRaw}"`);
+        console.log(`[DB Deduplicate] Duplicate key found within batch payload: "${key}"`);
       } else {
         map.set(key, r);
       }
