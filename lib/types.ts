@@ -11,6 +11,12 @@ export interface TkaPekerja {
   kitas_no?: string | null;
   kitas_exp_date?: string | null;
   keterangan?: string | null;
+  // ponytail: these fields are expected by db insert but missing from type
+  tgl_lahir?: string | null;
+  tgl_terbit_pp?: string | null;
+  tgl_habis_pp?: string | null;
+  tgl_habis_rptka?: string | null;
+  tgl_habis_itas?: string | null;
 }
 
 export interface TkaTamuAsing {
@@ -26,6 +32,11 @@ export interface TkaTamuAsing {
   kitas_no?: string | null;
   kitas_exp_date?: string | null;
   keterangan?: string | null;
+  // ponytail: these fields are expected by db insert but missing from type
+  tgl_lahir?: string | null;
+  tgl_terbit_pp?: string | null;
+  tgl_habis_pp?: string | null;
+  tgl_habis_itas?: string | null;
 }
 
 export interface Company {

@@ -6,6 +6,14 @@ import type { AuditEntry, ExtractionBatch, TkaPekerja, TkaTamuAsing } from './ty
 
 const LOCAL_STORE_PATH = path.join(process.cwd(), '.local-data', 'store.json');
 
+function toNullIfEmpty(val: any) {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (trimmed === '' || trimmed === '-') return null;
+  }
+  return val;
+}
+
 export async function deleteBatch(batchId: string) {
   if (isSupabaseConfigured()) {
     const sb = createServerSupabase();
@@ -72,12 +80,21 @@ export async function saveVerifiedBatch(input: {
       const pekerjaRows = input.tka_pekerja.map((r) => ({
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
-        batch_id: batch.id
+        batch_id: batch.id,
+        tgl_lahir: toNullIfEmpty(r.tgl_lahir),
+        tgl_terbit_pp: toNullIfEmpty(r.tgl_terbit_pp),
+        tgl_habis_pp: toNullIfEmpty(r.tgl_habis_pp),
+        tgl_habis_rptka: toNullIfEmpty(r.tgl_habis_rptka),
+        tgl_habis_itas: toNullIfEmpty(r.tgl_habis_itas),
       }));
       const tamuRows = input.tka_tamu_asing.map((r) => ({
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
-        batch_id: batch.id
+        batch_id: batch.id,
+        tgl_lahir: toNullIfEmpty(r.tgl_lahir),
+        tgl_terbit_pp: toNullIfEmpty(r.tgl_terbit_pp),
+        tgl_habis_pp: toNullIfEmpty(r.tgl_habis_pp),
+        tgl_habis_itas: toNullIfEmpty(r.tgl_habis_itas),
       }));
 
       if (pekerjaRows.length > 0) {
@@ -145,6 +162,12 @@ export async function listRecords(params?: { batchId?: string; q?: string }) {
 export async function updateRecord(table: 'tka_pekerja' | 'tka_tamu_asing', id: string, patch: Record<string, unknown>) {
   const cleanPatch = { ...patch };
   delete cleanPatch.id; delete cleanPatch.batch_id; delete cleanPatch.created_at; delete cleanPatch.updated_at;
+
+  // Convert date fields if they exist in patch
+  const dateFields = ['tgl_lahir', 'tgl_terbit_pp', 'tgl_habis_pp', 'tgl_habis_rptka', 'tgl_habis_itas'];
+  dateFields.forEach(f => {
+    if (f in cleanPatch) cleanPatch[f] = toNullIfEmpty(cleanPatch[f]);
+  });
 
   if (isSupabaseConfigured()) {
     const sb = createServerSupabase();
