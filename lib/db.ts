@@ -86,6 +86,16 @@ export async function saveVerifiedBatch(input: {
 }): Promise<{ batchId: string; pekerjaCount: number; tamuCount: number }> {
   const now = new Date().toISOString();
 
+  // ponytail: filter out footer notes/merged cells that are not real employee rows
+  const isNotNote = (r: TkaPekerja | TkaTamuAsing) => {
+    const name = (r.nama || '').toLowerCase();
+    const markers = ['note:', 'catatan:', 'nb:', 'keterangan:', '*'];
+    return !markers.some(m => name.startsWith(m) || (name.length > 50 && name.includes('status tka')));
+  };
+
+  const filteredPekerja = input.tka_pekerja.filter(isNotNote);
+  const filteredTamu = input.tka_tamu_asing.filter(isNotNote);
+
   if (isSupabaseConfigured()) {
     const sb = createServerSupabase();
     await sb.from('extraction_batches').update({ is_superseded: true }).eq('batch_name', input.batchName);
@@ -97,14 +107,14 @@ export async function saveVerifiedBatch(input: {
     if (batchErr || !batch) throw new Error(`Gagal membuat batch: ${batchErr?.message} (code: ${batchErr?.code})`);
 
     try {
-      const pekerjaRows = input.tka_pekerja.map((r) => ({
+      const pekerjaRows = filteredPekerja.map((r) => ({
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
         batch_id: batch.id,
         // ponytail: map custom date fields to kitas_exp_date for legacy 10-col schema compatibility
         kitas_exp_date: sanitizeDate(r.kitas_exp_date || r.tgl_habis_itas),
       }));
-      const tamuRows = input.tka_tamu_asing.map((r) => ({
+      const tamuRows = filteredTamu.map((r) => ({
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
         batch_id: batch.id,
@@ -135,15 +145,15 @@ export async function saveVerifiedBatch(input: {
       throw detailErr;
     }
 
-    return { batchId: batch.id, pekerjaCount: input.tka_pekerja.length, tamuCount: input.tka_tamu_asing.length };
+    return { batchId: batch.id, pekerjaCount: filteredPekerja.length, tamuCount: filteredTamu.length };
   }
 
   const store = await readLocalStore();
   const batchId = randomUUID();
   store.batches.unshift({ id: batchId, batch_name: input.batchName, status: 'completed', pdf_file_path: input.filename, created_at: now, completed_at: now, is_superseded: false });
 
-  const savedPekerja = input.tka_pekerja.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
-  const savedTamu = input.tka_tamu_asing.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
+  const savedPekerja = filteredPekerja.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
+  const savedTamu = filteredTamu.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
   store.tka_pekerja.push(...savedPekerja);
   store.tka_tamu_asing.push(...savedTamu);
 

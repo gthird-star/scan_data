@@ -68,10 +68,14 @@ def parse_tables(pages_tables: list[list[list[str]]], filename: str = "") -> dic
                 nama_raw = col_cells[1] if len(col_cells) > 1 else ""
                 if not nama_raw or nama_raw.upper() in ["NAMA", "NAME", "NO"]: continue
 
-                # ponytail: skip footer/header notes that aren't real names
+                # ponytail: check full row text or combined cells for note markers
+                row_text_lower = " ".join([str(c) for c in col_cells]).lower()
+                if any(row_text_lower.startswith(p) or p in row_text_lower[:50] for p in ["note:", "catatan:", "keterangan:", "nb:", "*"]):
+                    continue
+
                 nama_upper = nama_raw.strip().upper()
-                if any(nama_upper.startswith(p) for p in ["NOTE:", "CATATAN:", "NB:", "*"]): continue
-                if len(nama_upper) > 100 and " " in nama_upper: continue # Likely a sentence
+                if any(nama_upper.startswith(p.upper()) for p in ["note:", "catatan:", "keterangan:", "nb:"]): continue
+                if len(nama_upper) > 80 and " " in nama_upper and ("colom" in nama_upper or "diisi" in nama_upper or "status" in nama_upper): continue
 
                 nama = clean_spacing(nama_raw)
                 if not any(ch.isalpha() or ord(ch) > 127 for ch in nama): continue
