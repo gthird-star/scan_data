@@ -96,6 +96,21 @@ export async function saveVerifiedBatch(input: {
   const filteredPekerja = input.tka_pekerja.filter(isNotNote);
   const filteredTamu = input.tka_tamu_asing.filter(isNotNote);
 
+  // ponytail: deduplicate by pp_no within the batch to prevent 23505 unique constraint violation
+  const deduplicateRows = <T extends { pp_no?: string | null }>(rows: T[]): T[] => {
+    const seen = new Set<string>();
+    return rows.filter(r => {
+      const pp = (r.pp_no || '').trim().toLowerCase();
+      if (!pp) return true; // keep empty pp_no if any
+      if (seen.has(pp)) return false;
+      seen.add(pp);
+      return true;
+    });
+  };
+
+  const uniquePekerja = deduplicateRows(filteredPekerja);
+  const uniqueTamu = deduplicateRows(filteredTamu);
+
   if (isSupabaseConfigured()) {
     const sb = createServerSupabase();
     await sb.from('extraction_batches').update({ is_superseded: true }).eq('batch_name', input.batchName);
@@ -107,14 +122,14 @@ export async function saveVerifiedBatch(input: {
     if (batchErr || !batch) throw new Error(`Gagal membuat batch: ${batchErr?.message} (code: ${batchErr?.code})`);
 
     try {
-      const pekerjaRows = filteredPekerja.map((r) => ({
+      const pekerjaRows = uniquePekerja.map((r) => ({
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
         batch_id: batch.id,
         // ponytail: map custom date fields to kitas_exp_date for legacy 10-col schema compatibility
         kitas_exp_date: sanitizeDate(r.kitas_exp_date || r.tgl_habis_itas),
       }));
-      const tamuRows = filteredTamu.map((r) => ({
+      const tamuRows = uniqueTamu.map((r) => ({
         ...r,
         id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
         batch_id: batch.id,
@@ -132,11 +147,11 @@ export async function saveVerifiedBatch(input: {
       const finalTamu = tamuRows.map(stripNonSchema);
 
       if (finalPekerja.length > 0) {
-        const { error } = await sb.from('tka_pekerja').insert(finalPekerja);
+        const { error } = await sb.from('tka_pekerja').upsert(finalPekerja, { onConflict: 'batch_id,pp_no' });
         if (error) throw new Error(`Gagal insert tka_pekerja: ${error.message} (code: ${error.code})`);
       }
       if (finalTamu.length > 0) {
-        const { error } = await sb.from('tka_tamu_asing').insert(finalTamu);
+        const { error } = await sb.from('tka_tamu_asing').upsert(finalTamu, { onConflict: 'batch_id,pp_no' });
         if (error) throw new Error(`Gagal insert tka_tamu_asing: ${error.message} (code: ${error.code})`);
       }
     } catch (detailErr) {
@@ -145,15 +160,15 @@ export async function saveVerifiedBatch(input: {
       throw detailErr;
     }
 
-    return { batchId: batch.id, pekerjaCount: filteredPekerja.length, tamuCount: filteredTamu.length };
+    return { batchId: batch.id, pekerjaCount: uniquePekerja.length, tamuCount: uniqueTamu.length };
   }
 
   const store = await readLocalStore();
   const batchId = randomUUID();
   store.batches.unshift({ id: batchId, batch_name: input.batchName, status: 'completed', pdf_file_path: input.filename, created_at: now, completed_at: now, is_superseded: false });
 
-  const savedPekerja = filteredPekerja.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
-  const savedTamu = filteredTamu.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
+  const savedPekerja = uniquePekerja.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
+  const savedTamu = uniqueTamu.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
   store.tka_pekerja.push(...savedPekerja);
   store.tka_tamu_asing.push(...savedTamu);
 
