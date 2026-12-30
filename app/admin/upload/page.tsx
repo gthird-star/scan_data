@@ -128,15 +128,7 @@ export default function UploadPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Gagal mengekstrak');
 
-      if (json.batch_name) {
-          // ponytail: extraction worker might guess company from filename.
-          // we don't auto-insert into companies table anymore to avoid junk names.
-          const detectedComp = json.batch_name.split(' ').filter((p: string) => !MONTHS.includes(p) && !YEARS.includes(p) && p !== 'PT').join(' ');
-          const finalComp = (json.batch_name.startsWith('PT') ? 'PT ' : '') + detectedComp;
-          if (finalComp.length > 3) {
-             setCompany(finalComp);
-          }
-      }
+      // extraction handled without overriding company state
       setExtracted(json as ExtractionResponse);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Terjadi kesalahan');
