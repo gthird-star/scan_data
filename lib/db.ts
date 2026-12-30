@@ -96,22 +96,29 @@ export async function saveVerifiedBatch(input: {
   const filteredPekerja = input.tka_pekerja.filter(isNotNote);
   const filteredTamu = input.tka_tamu_asing.filter(isNotNote);
 
-  // ponytail: deduplicate payload array precisely to prevent PostgreSQL 21000 error on upsert
-  const deduplicatePayload = <T extends { pp_no?: string | null }>(rows: T[]): { rows: T[]; duplicatesCount: number } => {
+  // ponytail: deduplicate payload array precisely and filter header leftovers to prevent PostgreSQL 21000 error on upsert
+  const deduplicatePayload = <T extends { pp_no?: string | null; nama?: string | null }>(rows: T[]): { rows: T[]; duplicatesCount: number } => {
     const map = new Map<string, T>();
     let duplicatesCount = 0;
+    const invalidPpNo = new Set(['no', 'no.', 'pp_no', 'nomor', 'passport', 'paspor', 'warga negara', 'jabatan', 'nama']);
+
     for (const r of rows) {
-      const pp = (r.pp_no || '').trim().toUpperCase();
-      if (!pp) {
-        // If pp_no is empty, keep all (or deduplicate by name/index if needed, but usually empty pp_no rows are distinct or handled)
-        // Let's use a unique fallback key for empty pp_no so they aren't lost
-        map.set(`EMPTY::${Math.random()}`, r);
+      const ppRaw = (r.pp_no || '').trim();
+      const ppLower = ppRaw.toLowerCase();
+      const namaLower = (r.nama || '').trim().toLowerCase();
+
+      // Skip invalid header values leaking as pp_no
+      if (!ppRaw || invalidPpNo.has(ppLower) || ppRaw.length < 3 || invalidPpNo.has(namaLower)) {
+        duplicatesCount++;
         continue;
       }
-      if (map.has(pp)) {
+
+      const key = ppLower;
+      if (map.has(key)) {
         duplicatesCount++;
+        console.log(`[DB Deduplicate] Duplicate pp_no found within batch payload: "${ppRaw}"`);
       } else {
-        map.set(pp, r);
+        map.set(key, r);
       }
     }
     return { rows: Array.from(map.values()), duplicatesCount };
