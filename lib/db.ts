@@ -86,52 +86,62 @@ export async function saveVerifiedBatch(input: {
 }): Promise<{ batchId: string; pekerjaCount: number; tamuCount: number; duplicatesCount?: number }> {
   const now = new Date().toISOString();
 
-  // ponytail: filter out footer notes/merged cells that are not real employee rows
-  const isNotNote = (r: TkaPekerja | TkaTamuAsing) => {
-    const name = (r.nama || '').toLowerCase();
-    const markers = ['note:', 'catatan:', 'nb:', 'keterangan:', '*'];
-    return !markers.some(m => name.startsWith(m) || (name.length > 50 && name.includes('status tka')));
-  };
+  const processAndCleanRows = (rows: (TkaPekerja | TkaTamuAsing)[], batchId: string) => {
+    const headerFooterWords = new Set([
+      'no', 'no.', 'no_urut', 'nama', 'name', 'warga negara', 'jabatan', 
+      'no. notifikasi', 'notifikasi', 'nptka', 'pp_no', 'no. paspor', 'paspor', 
+      'passport', 'kode visa', 'visa', 'kitas', 'kitas / exp. date', 'keterangan'
+    ]);
 
-  const filteredPekerja = input.tka_pekerja.filter(isNotNote);
-  const filteredTamu = input.tka_tamu_asing.filter(isNotNote);
-
-  // ponytail: deduplicate payload array precisely without dropping valid rows that have missing or short pp_no
-  const deduplicatePayload = <T extends { pp_no?: string | null; nama?: string | null }>(rows: T[]): { rows: T[]; duplicatesCount: number } => {
-    const map = new Map<string, T>();
+    const map = new Map<string, any>();
     let duplicatesCount = 0;
-    const headerWords = new Set(['no', 'no.', 'pp_no', 'nomor', 'passport', 'paspor', 'warga negara', 'jabatan', 'nama', 'keterangan']);
+    let emptyPpIndex = 0;
 
-    let emptyIndex = 0;
     for (const r of rows) {
       const namaVal = (r.nama || '').trim();
       const namaLower = namaVal.toLowerCase();
-      const ppRaw = (r.pp_no || '').trim();
-      const ppLower = ppRaw.toLowerCase();
 
-      // Skip actual header rows leaking in
-      if (headerWords.has(namaLower) || (ppRaw && headerWords.has(ppLower))) {
-        duplicatesCount++;
-        continue;
+      // 1. Skip if empty name or matches header/footer
+      if (!namaVal) continue;
+      if (headerFooterWords.has(namaLower)) continue;
+      if (namaLower.startsWith('note:') || namaLower.startsWith('catatan:') || namaLower.startsWith('nb:') || namaLower.startsWith('keterangan:')) continue;
+      if (namaLower.length > 50 && (namaLower.includes('status tka') || namaLower.includes('kolom keterangan'))) continue;
+
+      // 2. Sanitize pp_no: if empty, "-", or header word, set to null
+      let ppVal = (r.pp_no || '').trim();
+      if (!ppVal || ppVal === '-' || headerFooterWords.has(ppVal.toLowerCase())) {
+        ppVal = '';
       }
 
-      // If pp_no is missing or invalid header word, still keep the row using a unique fallback key so 0 Organik doesn't happen
-      const key = ppRaw && !headerWords.has(ppLower) ? ppLower : `MISSING_PP_${emptyIndex++}`;
+      // 3. Sanitize date (kitas_exp_date)
+      const sanitizedDate = sanitizeDate(r.kitas_exp_date || (r as any).tgl_habis_itas);
 
-      if (map.has(key)) {
+      const cleanedRow = {
+        ...r,
+        id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
+        batch_id: batchId,
+        pp_no: ppVal || null,
+        kitas_exp_date: sanitizedDate,
+      };
+
+      // Strip non-schema columns (PGRST204 prevention)
+      const { tgl_lahir, tgl_terbit_pp, tgl_habis_pp, tgl_habis_rptka, tgl_habis_itas, ...schemaRow } = cleanedRow as any;
+
+      // 4. Deduplicate using Map
+      // If pp_no is present, use pp_no as key. If null/empty, use a unique synthetic key so they don't overwrite each other.
+      const mapKey = ppVal ? ppVal.toUpperCase() : `NULL_PP_${emptyPpIndex++}`;
+
+      if (map.has(mapKey)) {
         duplicatesCount++;
-        console.log(`[DB Deduplicate] Duplicate key found within batch payload: "${key}"`);
+        console.log(`[saveVerifiedBatch] Skipped duplicate row with key: "${mapKey}"`);
       } else {
-        map.set(key, r);
+        map.set(mapKey, schemaRow);
       }
     }
-    return { rows: Array.from(map.values()), duplicatesCount };
+
+    const finalRows = Array.from(map.values());
+    return { finalRows, duplicatesCount };
   };
-
-  const pekerjaDedup = deduplicatePayload(filteredPekerja);
-  const tamuDedup = deduplicatePayload(filteredTamu);
-
-  const totalDuplicates = pekerjaDedup.duplicatesCount + tamuDedup.duplicatesCount;
 
   if (isSupabaseConfigured()) {
     const sb = createServerSupabase();
@@ -144,59 +154,49 @@ export async function saveVerifiedBatch(input: {
     if (batchErr || !batch) throw new Error(`Gagal membuat batch: ${batchErr?.message} (code: ${batchErr?.code})`);
 
     try {
-      const pekerjaRows = pekerjaDedup.rows.map((r) => ({
-        ...r,
-        id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
-        batch_id: batch.id,
-        // ponytail: map custom date fields to kitas_exp_date for legacy 10-col schema compatibility
-        kitas_exp_date: sanitizeDate(r.kitas_exp_date || r.tgl_habis_itas),
-      }));
-      const tamuRows = tamuDedup.rows.map((r) => ({
-        ...r,
-        id: (r.id && typeof r.id === 'string' && r.id.trim()) ? r.id.trim() : randomUUID(),
-        batch_id: batch.id,
-        // ponytail: map custom date fields to kitas_exp_date for legacy 10-col schema compatibility
-        kitas_exp_date: sanitizeDate(r.kitas_exp_date || r.tgl_habis_itas),
-      }));
+      const pekerjaRes = processAndCleanRows(input.tka_pekerja, batch.id);
+      const tamuRes = processAndCleanRows(input.tka_tamu_asing, batch.id);
 
-      // Cleanup non-existent schema columns to prevent PGRST204
-      const stripNonSchema = (row: any) => {
-        const { tgl_lahir, tgl_terbit_pp, tgl_habis_pp, tgl_habis_rptka, tgl_habis_itas, ...rest } = row;
-        return rest;
-      };
+      console.log('[saveVerifiedBatch]', { 
+        totalPekerjaMasuk: input.tka_pekerja.length, 
+        cleanPekerja: pekerjaRes.finalRows.length, 
+        skippedPekerjaDuplicates: pekerjaRes.duplicatesCount,
+        totalTamuMasuk: input.tka_tamu_asing.length,
+        cleanTamu: tamuRes.finalRows.length,
+        skippedTamuDuplicates: tamuRes.duplicatesCount
+      });
 
-      const finalPekerja = pekerjaRows.map(stripNonSchema);
-      const finalTamu = tamuRows.map(stripNonSchema);
-
-      if (finalPekerja.length > 0) {
-        const { error } = await sb.from('tka_pekerja').upsert(finalPekerja, { onConflict: 'batch_id,pp_no' });
+      if (pekerjaRes.finalRows.length > 0) {
+        const { error } = await sb.from('tka_pekerja').insert(pekerjaRes.finalRows);
         if (error) throw new Error(`Gagal insert tka_pekerja: ${error.message} (code: ${error.code})`);
       }
-      if (finalTamu.length > 0) {
-        const { error } = await sb.from('tka_tamu_asing').upsert(finalTamu, { onConflict: 'batch_id,pp_no' });
+      if (tamuRes.finalRows.length > 0) {
+        const { error } = await sb.from('tka_tamu_asing').insert(tamuRes.finalRows);
         if (error) throw new Error(`Gagal insert tka_tamu_asing: ${error.message} (code: ${error.code})`);
       }
+
+      return { 
+        batchId: batch.id, 
+        pekerjaCount: pekerjaRes.finalRows.length, 
+        tamuCount: tamuRes.finalRows.length,
+        duplicatesCount: pekerjaRes.duplicatesCount + tamuRes.duplicatesCount
+      };
     } catch (detailErr) {
-      // Rollback: delete orphaned batch if detail insert fails
       await sb.from('extraction_batches').delete().eq('id', batch.id);
       throw detailErr;
     }
-
-    return { 
-      batchId: batch.id, 
-      pekerjaCount: pekerjaDedup.rows.length, 
-      tamuCount: tamuDedup.rows.length,
-      // ponytail: return duplicate info if needed by UI
-      duplicatesCount: totalDuplicates
-    };
   }
 
   const store = await readLocalStore();
   const batchId = randomUUID();
   store.batches.unshift({ id: batchId, batch_name: input.batchName, status: 'completed', pdf_file_path: input.filename, created_at: now, completed_at: now, is_superseded: false });
 
-  const savedPekerja = pekerjaDedup.rows.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
-  const savedTamu = tamuDedup.rows.map(r => ({ ...r, id: randomUUID(), batch_id: batchId }));
+  const pekerjaRes = processAndCleanRows(input.tka_pekerja, batchId);
+  const tamuRes = processAndCleanRows(input.tka_tamu_asing, batchId);
+
+  const savedPekerja = pekerjaRes.finalRows.map(r => ({ ...r, id: randomUUID() }));
+  const savedTamu = tamuRes.finalRows.map(r => ({ ...r, id: randomUUID() }));
+  
   store.tka_pekerja.push(...savedPekerja);
   store.tka_tamu_asing.push(...savedTamu);
 
@@ -205,7 +205,7 @@ export async function saveVerifiedBatch(input: {
     batchId, 
     pekerjaCount: savedPekerja.length, 
     tamuCount: savedTamu.length,
-    duplicatesCount: totalDuplicates
+    duplicatesCount: pekerjaRes.duplicatesCount + tamuRes.duplicatesCount
   };
 }
 
