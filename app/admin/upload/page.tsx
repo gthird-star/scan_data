@@ -123,10 +123,28 @@ export default function UploadPage() {
       const formData = new FormData();
       formData.append('file', file);
 
-      const res = await fetch('/api/extraction/process', { method: 'POST', body: formData });
+      const workerUrl = process.env.NEXT_PUBLIC_PYTHON_WORKER_URL || 'http://127.0.0.1:8000';
+      const res = await fetch(`${workerUrl}/extract`, { 
+        method: 'POST', 
+        body: formData,
+        headers: {
+          'Authorization': `Bearer ${process.env.NEXT_PUBLIC_WORKER_API_KEY || ''}`
+        }
+      });
+      
       clearInterval(progressInterval); setProgress(100);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Gagal mengekstrak');
+      
+      const text = await res.text();
+      if (!res.ok) {
+        throw new Error(text || `Extraction failed with status ${res.status}`);
+      }
+
+      let json;
+      try {
+        json = JSON.parse(text);
+      } catch (e) {
+        throw new Error('Failed to parse extraction response as JSON');
+      }
 
       // extraction handled without overriding company state
       setExtracted(json as ExtractionResponse);

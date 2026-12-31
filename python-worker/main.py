@@ -23,7 +23,13 @@ app = FastAPI(title="TKA PDF Extraction Worker")
 # Unified CORS: allow common ports and wildcard for local dev
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:3005", "http://127.0.0.1:3000", "http://127.0.0.1:3005", "*"],
+    allow_origins=[
+        "http://localhost:3000", 
+        "http://localhost:3005", 
+        "http://127.0.0.1:3000", 
+        "http://127.0.0.1:3005", 
+        "https://scan-data-sigma.vercel.app"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
