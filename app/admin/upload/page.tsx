@@ -59,7 +59,7 @@ export default function UploadPage() {
   useEffect(() => {
     async function checkWorkerAndBatches() {
       try {
-        const workerUrl = process.env.NEXT_PUBLIC_PYTHON_WORKER_URL || 'http://127.0.0.1:8000';
+        const workerUrl = await (await fetch('/api/worker-url')).text();
         const res = await fetch(`${workerUrl}/health`).catch(() => null);
         setWorkerStatus(res && res.ok ? 'ok' : 'offline');
       } catch { setWorkerStatus('offline'); }
@@ -123,7 +123,9 @@ export default function UploadPage() {
       const formData = new FormData();
       formData.append('file', file);
 
-      const workerUrl = process.env.NEXT_PUBLIC_PYTHON_WORKER_URL || 'http://127.0.0.1:8000';
+      const workerUrlRes = await fetch('/api/worker-url');
+      const workerUrl = await workerUrlRes.text() || process.env.NEXT_PUBLIC_PYTHON_WORKER_URL || 'http://127.0.0.1:8000';
+      
       const res = await fetch(`${workerUrl}/extract`, { 
         method: 'POST', 
         body: formData,

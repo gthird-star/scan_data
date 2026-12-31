@@ -34,6 +34,18 @@ function sanitizeDate(val: any): string | null {
   return null;
 }
 
+export async function getActiveWorkerUrl(): Promise<string> {
+  const fallback = process.env.NEXT_PUBLIC_PYTHON_WORKER_URL || 'http://127.0.0.1:8000';
+  if (isSupabaseConfigured()) {
+    try {
+      const sb = createServerSupabase();
+      const { data, error } = await sb.from('app_config').select('value').eq('key', 'worker_url').single();
+      if (!error && data?.value) return data.value;
+    } catch {}
+  }
+  return fallback;
+}
+
 export async function deleteBatch(batchId: string) {
   if (isSupabaseConfigured()) {
     const sb = createServerSupabase();
